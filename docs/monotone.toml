@@ -1,0 +1,4 @@
+# monotone.config: this project's monotone settings (A20 step 5; read by recs env).
+[rdr]
+series = "intrastate"          # immutable from its first number (P5)
+autocommit = true       # rdr-common §commit: a stage commits its own files
