@@ -1,8 +1,16 @@
 #!/bin/sh
-# roborev post-rewrite hook v2 - remaps reviews after rebase/amend
-ROBOREV="/opt/homebrew/bin/roborev"
-if [ ! -x "$ROBOREV" ]; then
-    ROBOREV=$(command -v roborev 2>/dev/null)
-    [ -z "$ROBOREV" ] || [ ! -x "$ROBOREV" ] && exit 0
+# review post-rewrite hook v1 - remaps reviews after a rebase or amend
+_review_post_rewrite() {
+REVIEW="/Users/cwensel/sandbox/monotone/review/bin/review"
+if [ ! -x "$REVIEW" ]; then
+    REVIEW=$(command -v review 2>/dev/null)
+    [ -z "$REVIEW" ] || [ ! -x "$REVIEW" ] && return 0
 fi
-"$ROBOREV" remap --quiet 2>/dev/null
+_review_root=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+_review_in=$(mktemp "${TMPDIR:-/tmp}/review-rewrite.XXXXXX") || return 0
+cat > "$_review_in"
+exec 0< "$_review_in"
+( "$REVIEW" hook post-rewrite --root "$_review_root" < "$_review_in" >/dev/null 2>&1; rm -f "$_review_in" ) &
+}
+_review_post_rewrite
+# review hook end
