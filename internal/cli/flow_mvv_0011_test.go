@@ -4,7 +4,7 @@ package cli
 // end to end.
 //
 // The MVV's discriminating figure is the 21→3 narrowing over
-// `models/rdr.toml` at `stage=resolved`: a stripped-match build reports 21,
+// `models/ticket.toml` at `stage=planned`: a stripped-match build reports 21,
 // C1's predicate reports 3, and `--all` must still report the 21. That
 // witness is one model's, never proof of the general claim — the RDR says
 // so itself ("the `21→3` figure is a witness for one model") and closes the
@@ -24,18 +24,18 @@ import (
 	"testing"
 )
 
-// mvvRdrArtifact seeds `models/rdr.toml`'s owned state to
-// `stage=resolved, status=draft, gate_passed=false` — MVV step 2's artifact
+// mvvRdrArtifact seeds `models/ticket.toml`'s owned state to
+// `stage=planned, status=open, gate_passed=false` — MVV step 2's artifact
 // — through the production write path, and returns its binding.
 func mvvRdrArtifact(t *testing.T) (model, bind string) {
 	t.Helper()
 
 	model = repoModelPath(t)
-	art := newFlowArtifact(t, "rdr.artifact")
-	bind = artifactBinding("rdr", art)
+	art := newFlowArtifact(t, "ticket.artifact")
+	bind = artifactBinding("ticket", art)
 	requireSuccess(t, "flow", "set-state", "--model", model,
-		"--artifact", bind, "--write", "stage=resolved",
-		"--write", "status=draft", "--write", "gate_passed=false",
+		"--artifact", bind, "--write", "stage=planned",
+		"--write", "status=open", "--write", "gate_passed=false",
 		"--as=json")
 	return model, bind
 }
@@ -49,19 +49,21 @@ func mvvRdrArtifact(t *testing.T) (model, bind string) {
 // about the REPORTED SET, not about the model file — "the three named rules
 // are the whole of `candidates[]` and every other rule of the 22 is absent,
 // which is the discriminating form (a stripped-match build reports 21)."
+// The record's three rows at `stage=resolved` are `build`,
+// `plan-route-back` and `plan-abandon` at `stage=planned` here.
 // HAPPY PATH — the MVV's witness.
 func TestReq87And95_MVV3NarrowsTheCheckedInModelFrom21RowsToExactlyThree(t *testing.T) {
 	model, bind := mvvRdrArtifact(t)
 
 	data := runNext(t, model, []string{bind})
 
-	want := []string{"prelock", "resolve-abandon", "resolve-route-back"}
+	want := []string{"build", "plan-abandon", "plan-route-back"}
 	got := candidateRules(t, data)
 	if !slices.Equal(got, want) {
 		t.Errorf("candidates = %v (%d rows); want exactly %v (3 rows, one "+
 			"per declared outcome)\nThis is the MVV's discriminating "+
 			"figure: a stripped-match build reports 21 of the 22 rules, "+
-			"and `grep -n 'eq = \"resolved\"' models/rdr.toml` finds "+
+			"and `grep -n 'eq = \"planned\"' models/ticket.toml` finds "+
 			"exactly three `[rule.match.stage]` hits. Every other rule is "+
 			"ABSENT — the assertion is about the REPORTED SET, which is "+
 			"what discriminates", got, len(got), want)
@@ -82,7 +84,7 @@ func TestReq87And95_MVV3NarrowsTheCheckedInModelFrom21RowsToExactlyThree(t *test
 	}
 
 	// The narrowed set names the same three outcomes the alphabet carries:
-	// `models/rdr.toml` authors one ordinary rule per (stage, outcome), so
+	// `models/ticket.toml` authors one ordinary rule per (stage, outcome), so
 	// what the caller GAINS here is the per-outcome ROW instead of 21 rows
 	// to sift — not a smaller outcome set. Stated so the witness is not
 	// read as more than it is.
@@ -102,8 +104,8 @@ func TestReq87And95_MVV3NarrowsTheCheckedInModelFrom21RowsToExactlyThree(t *test
 // rows the baseline reported (the 22nd, `finalize-pass`, is guard-excluded
 // on `gate_passed`, not match-excluded) and the same `outcomes[]`."
 // BOUNDARY — the `--all` half of the witness. The 21 is a property of
-// `gate_passed=false`, not of `stage=resolved`, so `finalize-pass` stays
-// excluded in BOTH modes and the two exclusions do not confound.
+// `gate_passed=false`, not of `stage=planned`, so `approve-pass` (the
+// record's `finalize-pass`) stays excluded in BOTH modes and the two exclusions do not confound.
 func TestReq88_MVV4UnderAllTheSameModelReportsThe21RowsTheBaselineDid(t *testing.T) {
 	model, bind := mvvRdrArtifact(t)
 
@@ -121,17 +123,17 @@ func TestReq88_MVV4UnderAllTheSameModelReportsThe21RowsTheBaselineDid(t *testing
 	// it is absent under `--all` too, and the two mechanisms do not
 	// confound. Without this arm the count above could be satisfied by a
 	// build that excluded the wrong row.
-	if slices.Contains(got, "finalize-pass") {
-		t.Errorf("`finalize-pass` is reported under --all; its " +
+	if slices.Contains(got, "approve-pass") {
+		t.Errorf("`approve-pass` is reported under --all; its " +
 			"`[rule.guard.all.gate_passed] eq = \"true\"` is decided FALSE " +
 			"over `gate_passed=false`, and C1 leaves guard exclusions " +
 			"untouched")
 	}
 	// And its guard-partitioned sibling IS reported, so the absence above
 	// is the guard biting rather than the row being unreachable.
-	if !slices.Contains(got, "finalize-blocked") {
-		t.Errorf("`finalize-blocked` is absent under --all: %v\nIt is "+
-			"`finalize-pass`'s guard-partitioned sibling at the same "+
+	if !slices.Contains(got, "approve-blocked") {
+		t.Errorf("`approve-blocked` is absent under --all: %v\nIt is "+
+			"`approve-pass`'s guard-partitioned sibling at the same "+
 			"(stage, outcome), so its presence is what proves the exclusion "+
 			"above is the GUARD and not the row", got)
 	}

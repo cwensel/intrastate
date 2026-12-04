@@ -97,7 +97,7 @@ make hooks     # install .githooks (pre-commit: gofmt + go vet;
 CI runs six jobs (see `.github/workflows/ci.yml`): `test` (`make
 test-ci`), `lint` (`make fmt-check` + golangci-lint), `vuln`
 (govulncheck), `graph-lint`, which builds the binary and lints
-`models/rdr.toml` — the RDR 0006 acceptance gate — `docs` (`make
+`models/ticket.toml` — the RDR 0006 acceptance gate — `docs` (`make
 docs-check`), and `snapshot`, described below.
 
 #### Distribution

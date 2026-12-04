@@ -64,7 +64,7 @@ lint: $(GOLANGCI_LINT)
 # The graph-lint acceptance gate (RDR 0006), local half. It is a separate
 # target from `lint` above, which is golangci-lint: the two gates check
 # different things and neither is reusable for the other.
-MODEL ?= models/rdr.toml
+MODEL ?= models/ticket.toml
 
 # The worked examples docs/model-authoring.md walks through: one per
 # model class, plus the grammar-surface model every snippet in that

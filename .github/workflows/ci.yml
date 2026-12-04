@@ -94,7 +94,7 @@ jobs:
       - name: Lint the checked-in transition model
         run: |
           set -o pipefail
-          out=$(./bin/intrastate lint --model models/rdr.toml --as=json) || true
+          out=$(./bin/intrastate lint --model models/ticket.toml --as=json) || true
           echo "$out"
           code=$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("code",""))')
           if [ -n "$code" ]; then

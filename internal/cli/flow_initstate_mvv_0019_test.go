@@ -278,8 +278,8 @@ func TestReqMVV_0019_InitStateAcceptanceSpine(t *testing.T) {
 // copy, so the step keeps proving the user outcome if the model changes.
 func TestReqMVV10_0019_InitStateSeedsTheShippedRdrModel(t *testing.T) {
 	model := shippedRdrModelPath(t)
-	art := newFlowArtifact(t, "rdr.artifact")
-	bind := artifactBinding("rdr", art)
+	art := newFlowArtifact(t, "ticket.artifact")
+	bind := artifactBinding("ticket", art)
 
 	requireSuccess(t, initStateArgs(model, bind)...)
 
@@ -287,8 +287,8 @@ func TestReqMVV10_0019_InitStateSeedsTheShippedRdrModel(t *testing.T) {
 	// value, not merely exit 0.
 	owned := ownedFromReadState(t, requireSuccess(t, readStateArgs(model, bind)...))
 	for key, want := range map[string]string{
-		"stage":       "seeded",
-		"status":      "draft",
+		"stage":       "filed",
+		"status":      "open",
 		"gate_passed": "false",
 	} {
 		requireReadsBack(t, owned, key, want)
@@ -308,13 +308,13 @@ func TestReqMVV10_0019_InitStateSeedsTheShippedRdrModel(t *testing.T) {
 	}
 }
 
-// shippedRdrModelPath returns the repo's LIVE `models/rdr.toml`, not a
+// shippedRdrModelPath returns the repo's LIVE `models/ticket.toml`, not a
 // copy. ASSUMPTION-7: binding the shipped file is what keeps this step
 // proving the user outcome if the model changes.
 func shippedRdrModelPath(t *testing.T) string {
 	t.Helper()
 
-	path := filepath.Join(repoRootFor(t), "models", "rdr.toml")
+	path := filepath.Join(repoRootFor(t), checkedInModelPath)
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("the shipped model at %s is missing: %v — MVV step 10's "+
 			"claim is the user outcome on a SHIPPED model, so this test "+

@@ -1828,10 +1828,10 @@ func resolveRefusalKindStrings() []string {
 }
 
 // repoModelPath returns the absolute path of the transition model checked
-// into this repo (`models/rdr.toml`), which S1 and MVV 2-4 run against.
+// into this repo (`models/ticket.toml`), which S1 and MVV 2-4 run against.
 //
 // It is the model whose narrowing the RDR's problem statement is about: 22
-// rules, 21 reported by the stripped-match predicate at `stage=resolved`,
+// rules, 21 reported by the stripped-match predicate at `stage=planned`,
 // 3 by C1's. It is also the model where C2's filter/dedup ORDER is
 // load-bearing, because `stage` is BOTH a `[rule.match]` key and a
 // `[rule.write]` key and so enters `RequiresOwned`.

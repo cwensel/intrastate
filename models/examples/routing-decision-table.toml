@@ -11,7 +11,7 @@
 # no overlap, and no escape row needed.
 #
 # What it exists to teach, which the pricing example does not: the
-# PARTITIONED spelling of a declared emit domain (RDR 0024 `0024:C1`).
+# PARTITIONED spelling of a declared emit domain.
 #
 # `[emit.next.domain]` is a sub-table whose keys are MODEL-AUTHORED
 # disposition tokens and whose values are member arrays. The key's domain

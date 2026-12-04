@@ -217,11 +217,11 @@ func TestReq98_0024_ZeroDeclarationModelsSeeOnlyTheAppendedEmptyField(t *testing
 	// The checked-in model carries no `[emit]` table. Its resolve payload
 	// gains `dispositions: {}` and nothing else.
 	model := repoModelPath(t)
-	art := newFlowArtifact(t, "rdr.artifact")
-	bind := artifactBinding("rdr", art)
+	art := newFlowArtifact(t, "ticket.artifact")
+	bind := artifactBinding("ticket", art)
 	requireSuccess(t, "flow", "set-state", "--model", model,
-		"--artifact", bind, "--write", "stage=resolved",
-		"--write", "status=draft", "--write", "gate_passed=false", "--as=json")
+		"--artifact", bind, "--write", "stage=planned",
+		"--write", "status=open", "--write", "gate_passed=false", "--as=json")
 
 	stdout := requireSuccess(t, "flow", "resolve", "--model", model,
 		"--artifact", bind, "--outcome", "advance", "--as=json")

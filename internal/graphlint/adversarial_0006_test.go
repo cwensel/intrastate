@@ -389,9 +389,9 @@ func guardOn(key string) string {
 // bounded by the declared domains of terminal-participating keys only,
 // **never the whole lattice**." The wider quantifier was implemented and
 // measured against the conforming model, and it manufactures concrete views
-// no path produces: in `models/rdr.toml` every `stage = "dropped"` write
+// no path produces: in `models/ticket.toml` every `stage = "dropped"` write
 // also writes `status = "abandoned"`, but the merge decorrelates the two
-// keys, so the cross product invents {stage=dropped, status=draft} and
+// keys, so the cross product invents {stage=dropped, status=open} and
 // mints NINE false `graph-dead-end` findings on a model REQ-122 requires
 // lint clean. The record anticipates precisely this: "A merged node holds
 // every value some path brings, so a check against it can accuse a path the
@@ -497,7 +497,7 @@ phase = "p"
 	//
 	// Pinning it is what keeps the miss honest: if a later change widens the
 	// split, this assertion fails and forces the REQ-122 census to be re-run
-	// against `models/rdr.toml` before the widening is accepted.
+	// against `models/ticket.toml` before the widening is accepted.
 	if hasCode(r, graphlint.CodeDeadEnd) {
 		t.Errorf("%s was emitted for a node multi-valued on `phase`, a key "+
 			"participating in NO terminal. REQ-37 bounds invariant 2's split "+

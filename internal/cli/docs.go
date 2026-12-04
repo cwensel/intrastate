@@ -286,9 +286,9 @@ func writeLLMsTxt(w *strings.Builder, root *cobra.Command) {
 	line(w, "- [routing-decision-table.toml](models/examples/routing-decision-table.toml):")
 	line(w, "  a decision table with a partitioned emit domain, routing severity x")
 	line(w, "  owner into named dispositions.")
-	line(w, "- [rdr.toml](models/rdr.toml): the model this repo's own")
-	line(w, "  decision-record workflow runs on — the RDR lifecycle, Stage 1")
-	line(w, "  through Stage 8.")
+	line(w, "- [ticket.toml](models/ticket.toml): the model the graph-lint")
+	line(w, "  gate lints, a ticket lifecycle from filed to shipped behind an")
+	line(w, "  approval gate.")
 	line(w)
 
 	line(w, "## Optional")

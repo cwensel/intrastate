@@ -480,16 +480,16 @@ func TestReq20And116_TheBreakingArmIsPinnedAsAKnownCost(t *testing.T) {
 // fixtures to suite-green, "a fixture asserting only a subset of its
 // payload being exactly what suite-green cannot catch."
 func TestReq35And118_ResolveOverTheCheckedInModelAndShippedFixturesIsUnchanged(t *testing.T) {
-	// Every owned match key in `models/rdr.toml` is also WRITTEN, so it is
+	// Every owned match key in `models/ticket.toml` is also WRITTEN, so it is
 	// already in `RequiresOwned` and the added term finds nothing: no rule
 	// there is in the changed class (A15 iii). The golden is captured from
 	// the PRE-change behaviour and asserts the FULL payload.
 	model := repoModelPath(t)
-	art := newFlowArtifact(t, "rdr.artifact")
-	bind := artifactBinding("rdr", art)
+	art := newFlowArtifact(t, "ticket.artifact")
+	bind := artifactBinding("ticket", art)
 	requireSuccess(t, "flow", "set-state", "--model", model,
-		"--artifact", bind, "--write", "stage=resolved",
-		"--write", "status=draft", "--write", "gate_passed=false",
+		"--artifact", bind, "--write", "stage=planned",
+		"--write", "status=open", "--write", "gate_passed=false",
 		"--as=json")
 
 	for _, outcome := range []string{"advance", "revise", "abandon"} {
@@ -509,7 +509,7 @@ func TestReq35And118_ResolveOverTheCheckedInModelAndShippedFixturesIsUnchanged(t
 			if got != want {
 				t.Errorf("`flow resolve --outcome %s` payload changed.\n"+
 					"got:  %s\nwant: %s\n`flow resolve` over "+
-					"`models/rdr.toml` is byte-identical before and after; "+
+					"`models/ticket.toml` is byte-identical before and after; "+
 					"the changed class is a match-ONLY owned key, and every "+
 					"owned match key here is also written",
 					outcome, got, want)
@@ -634,19 +634,19 @@ func normalizeModelPath(stdout, path string) string {
 // else is the wire form verbatim.
 var resolveGolden = map[string]string{
 	"advance": `{"type":"ok","schema_version":"0.1","data":{"model":"<model>","revision":"",` +
-		`"observed":{},"owned":{"gate_passed":"false","stage":"resolved",` +
-		`"status":"draft"},"readers":["rdr-status"],"outcome":"advance",` +
-		`"rule":"prelock","gates":[],"emit":{},"dispositions":{},"next":{"stage":"prelocked"},` +
-		`"writes":{"stage":"prelocked"},"clear":[],"escaped":false}}`,
+		`"observed":{},"owned":{"gate_passed":"false","stage":"planned",` +
+		`"status":"open"},"readers":["ticket-status"],"outcome":"advance",` +
+		`"rule":"build","gates":[],"emit":{},"dispositions":{},"next":{"stage":"built"},` +
+		`"writes":{"stage":"built"},"clear":[],"escaped":false}}`,
 	"revise": `{"type":"ok","schema_version":"0.1","data":{"model":"<model>","revision":"",` +
-		`"observed":{},"owned":{"gate_passed":"false","stage":"resolved",` +
-		`"status":"draft"},"readers":["rdr-status"],"outcome":"revise",` +
-		`"rule":"resolve-route-back","gates":[],"emit":{},"dispositions":{},"next":{"stage":"refined"},` +
-		`"writes":{"stage":"refined"},"clear":[],"escaped":false}}`,
+		`"observed":{},"owned":{"gate_passed":"false","stage":"planned",` +
+		`"status":"open"},"readers":["ticket-status"],"outcome":"revise",` +
+		`"rule":"plan-route-back","gates":[],"emit":{},"dispositions":{},"next":{"stage":"scoped"},` +
+		`"writes":{"stage":"scoped"},"clear":[],"escaped":false}}`,
 	"abandon": `{"type":"ok","schema_version":"0.1","data":{"model":"<model>","revision":"",` +
-		`"observed":{},"owned":{"gate_passed":"false","stage":"resolved",` +
-		`"status":"draft"},"readers":["rdr-status"],"outcome":"abandon",` +
-		`"rule":"resolve-abandon","gates":[],"emit":{},"dispositions":{},` +
+		`"observed":{},"owned":{"gate_passed":"false","stage":"planned",` +
+		`"status":"open"},"readers":["ticket-status"],"outcome":"abandon",` +
+		`"rule":"plan-abandon","gates":[],"emit":{},"dispositions":{},` +
 		`"next":{"stage":"dropped","status":"abandoned"},` +
 		`"writes":{"stage":"dropped","status":"abandoned"},"clear":[],` +
 		`"escaped":false}}`,

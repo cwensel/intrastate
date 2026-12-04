@@ -48,7 +48,7 @@ domain = ["eu", "us"]
 single_valued = true
 required = true
 
-# RDR 0024 `0024:C1` — the emit vocabulary, DECLARED.
+# The emit vocabulary, DECLARED.
 #
 # Declaring it turns the answer block from free text into a checked fact:
 # a key no `[emit]` sub-table names refuses `unknown_emit_key`, and a value

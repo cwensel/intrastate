@@ -484,7 +484,7 @@ func mvvStep6NegativeControls(t *testing.T) {
 			"--tag", "a=x", "--tag", "b=p", "--as=json")
 	})
 
-	t.Run("models/rdr.toml lints as before", func(t *testing.T) {
+	t.Run("the checked-in model lints as before", func(t *testing.T) {
 		path := filepath.Join(repoRootFor(t), checkedInModelPath)
 		stdout, _, err := runCmd(t, "lint", "--model", path, "--as=json")
 		if err != nil {
@@ -607,7 +607,8 @@ func mvvEndStateRoundTrip(t *testing.T) {
 // REQ-85 / `0010:MVV` consumer-side acceptance: "That rewrite happens in
 // the consumer repo, not here — intrastate stays generic and
 // `models/rdr.toml` is untouched"
-// ADVERSARIAL — negative REQ: `models/rdr.toml` MUST NOT be edited.
+// ADVERSARIAL — negative REQ: the checked-in model (`checkedInModelPath`)
+// declares no `class`, authors no `[rule.emit]`, and stays a state machine.
 func TestReq85_TheCheckedInNavigatorModelIsUntouched(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join(repoRootFor(t), checkedInModelPath))
 	if err != nil {
@@ -615,21 +616,21 @@ func TestReq85_TheCheckedInNavigatorModelIsUntouched(t *testing.T) {
 	}
 
 	if strings.Contains(string(src), "class =") {
-		t.Error("models/rdr.toml declares a `class`; intrastate stays " +
+		t.Error(checkedInModelPath + " declares a `class`; intrastate stays " +
 			"generic and the navigator model is untouched by this RDR — " +
 			"the consumer rewrite is tracked on rdr#tmxk")
 	}
 	if strings.Contains(string(src), "[rule.emit]") {
-		t.Error("models/rdr.toml authors `[rule.emit]`; it is untouched by " +
+		t.Error(checkedInModelPath + " authors `[rule.emit]`; it is untouched by " +
 			"this RDR")
 	}
 
-	m, lerr := table.Load(src, "models/rdr.toml")
+	m, lerr := table.Load(src, checkedInModelPath)
 	if lerr != nil {
-		t.Fatalf("models/rdr.toml no longer loads: %v", lerr)
+		t.Fatalf("%s no longer loads: %v", checkedInModelPath, lerr)
 	}
 	if table.IsDecisionTable(m) {
-		t.Error("models/rdr.toml reads as a decision table; it is a state " +
+		t.Error(checkedInModelPath + " reads as a decision table; it is a state " +
 			"machine and this RDR leaves it untouched")
 	}
 }

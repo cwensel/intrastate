@@ -21,8 +21,11 @@ import (
 )
 
 // checkedInModelPath is the home A8's transition model takes. The gate
-// lints THIS file, never a fixture-only corpus.
-const checkedInModelPath = "models/rdr.toml"
+// lints THIS file, never a fixture-only corpus. The records quoted across
+// these tests name it by its earlier path, `models/rdr.toml`; the model
+// kept its rules and structure and took a domain-neutral ticket
+// vocabulary, so every witness they quote still holds over this file.
+const checkedInModelPath = "models/ticket.toml"
 
 func readRepoFile(t *testing.T, rel string) string {
 	t.Helper()

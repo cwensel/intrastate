@@ -1012,7 +1012,7 @@ type r12Verdict struct {
 }
 
 // r12CorpusModels lists the committed corpus: models/ (the authored
-// examples) plus every *.toml under internal/*/testdata, minus rdr.toml.
+// examples) plus every *.toml under internal/*/testdata, minus ticket.toml.
 func r12CorpusModels(t *testing.T) []string {
 	t.Helper()
 
@@ -1023,7 +1023,7 @@ func r12CorpusModels(t *testing.T) []string {
 			if err != nil {
 				return err
 			}
-			if d.IsDir() || !strings.HasSuffix(path, ".toml") || d.Name() == "rdr.toml" {
+			if d.IsDir() || !strings.HasSuffix(path, ".toml") || d.Name() == "ticket.toml" {
 				return nil
 			}
 			rel, _ := filepath.Rel(root, path)

@@ -158,9 +158,9 @@ func exitCodeOf(t *testing.T, err error) int {
 func TestMVV0029_AnAgentPinsAVersionAndSurvivesANewFindingCode(t *testing.T) {
 	// --- step 1: the baseline envelope over a clean model --------------
 	//
-	// `models/rdr.toml` is the checked-in model the graph-lint gate lints
+	// `models/ticket.toml` is the checked-in model the graph-lint gate lints
 	// and it reports no findings, which is the MVV's "clean model".
-	clean := filepath.Join(repoRootFor(t), "models", "rdr.toml")
+	clean := filepath.Join(repoRootFor(t), checkedInModelPath)
 	if _, err := os.Stat(clean); err != nil {
 		t.Fatalf("the checked-in clean model is absent: %v", err)
 	}

@@ -199,7 +199,7 @@ func TestReq39And42_UnderAllAMatchAtomsUnknownEntryDisappears(t *testing.T) {
 // and dedup runs last (C1). A build that dedups before filtering deletes
 // that pair and fails this assertion".
 // ADVERSARIAL — the filter/dedup ORDER, which no other oracle in the suite
-// discriminates. `models/rdr.toml` is the model where the distinction is
+// discriminates. `models/ticket.toml` is the model where the distinction is
 // load-bearing: `stage` is BOTH a `[rule.match]` key and a `[rule.write]`
 // key, so it enters `RequiresOwned` and both walks name it.
 func TestReq30And40And41And97_TheAllFilterIsScopedToTheAtomWalkAndDedupRunsLast(t *testing.T) {
@@ -209,7 +209,7 @@ func TestReq30And40And41And97_TheAllFilterIsScopedToTheAtomWalkAndDedupRunsLast(
 	// absent, so the owned-key walk contributes `{stage, absent}` while
 	// the atom walk would too.
 	art := newFlowArtifact(t, "unestablished.artifact")
-	bind := artifactBinding("rdr", art)
+	bind := artifactBinding("ticket", art)
 
 	all := runNext(t, model, []string{bind}, "--all")
 	candidates := nextCandidates(t, all)
