@@ -153,7 +153,7 @@ func (w *EditWriter) Apply(
 	// exists so the FIRST write of a flow artifact can create it, and
 	// `edit` fences creation out, so a missing target here is a stale
 	// model rather than an anchor result.
-	buf, err := os.ReadFile(target)
+	buf, err := readArtifact(target)
 	if err != nil {
 		return &accessor.ExecError{Detail: err.Error(), Err: err}
 	}

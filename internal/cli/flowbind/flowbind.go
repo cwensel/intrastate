@@ -53,6 +53,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -107,12 +108,46 @@ func unreachable(path string) bool {
 // artifact's own answer to "does this tag exist" — see the package comment.
 type store map[string]string
 
+// errNotRegular refuses an artifact path that names something other than a
+// regular file.
+var errNotRegular = errors.New("artifact is not a regular file")
+
+// readArtifact reads a caller-supplied artifact, refusing one that is not a
+// regular file BEFORE opening it.
+//
+// `0004:C15` bounds every invocation by its declared timeout, through a
+// binding that cooperates with its context (0004 triage F3); the executor
+// never abandons a call (`0004:C14`). The artifact path is the CALLER's, so
+// it can name a FIFO, where `open(2)` itself blocks with no writer and no
+// read is ever reached to cancel. Cancelling that open needs either a
+// unix-only `O_NONBLOCK` open or an abandoned goroutine, which C14 forbids;
+// a stat-and-refuse is portable, costs microseconds, and refuses before any
+// mutation, so a refused write reads not-applied rather than timeout's "may
+// have been applied". A directory or device is refused the same way: none
+// is an artifact this package reads or writes.
+//
+// The stat follows symlinks, so a link to a regular file still reads. Its
+// error passes through unchanged, which keeps `::load`'s missing-is-empty
+// rule. The stat and the read are two calls, so a path swapped for a FIFO
+// between them still blocks; closing that race takes the non-portable open
+// above, and the race needs a caller racing its own artifact.
+func readArtifact(path string) ([]byte, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: %s (mode %s)", errNotRegular, path, fi.Mode())
+	}
+	return os.ReadFile(path)
+}
+
 // load reads the artifact at path. A file that does not exist yet is an
 // EMPTY artifact, not an error: `flow set-state` establishes state on a
 // path the caller names, and requiring the caller to pre-create it would
 // make the first write of any flow impossible.
 func load(path string) (store, error) {
-	buf, err := os.ReadFile(path)
+	buf, err := readArtifact(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return store{}, nil
 	}
