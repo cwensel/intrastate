@@ -23,12 +23,24 @@ type stepSpec struct {
 	n    int
 }
 
-// stepPoint is a validated step resolved into the per-cell lists `expand`
-// consumes: the ADMITTED cells in the tag's own domain order, and at each
-// the literal the row writes.
+// stepPoint is one choice point resolved into the per-cell lists `expand`
+// consumes: the ADMITTED cells of key in its own domain order, and at each
+// the literals the row writes and any atoms it gains.
+//
+// A step is one point whose single write is to key itself. A cross-tag
+// point walks its SOURCE tag: key is the source, writes are its `{ from }`
+// targets, and atoms carry its `eq_tag`/`ne_tag` comparisons (crosstag.go).
 type stepPoint struct {
 	key    string
 	cells  []string
+	writes []cellWrite
+	// atoms, when non-nil, holds one atom set per cell.
+	atoms [][]Atom
+}
+
+// cellWrite is one written key's literal at each of a point's cells.
+type cellWrite struct {
+	key    string
 	values []string
 }
 
@@ -38,17 +50,30 @@ type stepPoint struct {
 // Every refusal here is on the write-block path and so takes
 // `malformed_tag_declaration` at the caller (`0030:C1`).
 func parseStep(decl TagDecl, raw map[string]any) (int, string) {
-	const form = "a computed write value is the one-key table { step = <n> }, n a non-zero integer"
 	v, ok := raw[stepKey]
 	if len(raw) != 1 || !ok {
-		return 0, form
+		return 0, computedForm
 	}
 	n, ok := v.(int64)
 	if !ok || n == 0 {
-		return 0, form
+		return 0, computedForm
 	}
+	if detail := cellDomainDetail(decl, "a step"); detail != "" {
+		return 0, detail
+	}
+	return int(n), ""
+}
 
-	const kinds = "a step is admitted only on an int declaring both min and max, " +
+// computedForm names the admitted computed write values: the step, and the
+// cross-tag copy (crosstag.go).
+const computedForm = "a computed write value is a one-key table: { step = <n> }, n a non-zero integer, " +
+	"or { from = \"<tag>\" }"
+
+// finiteKindDetail refuses a declaration whose cells cannot be walked: only
+// an int declaring both bounds, of representable width, or a non-empty enum
+// has them. what names the form for the detail ("a step").
+func finiteKindDetail(decl TagDecl, what string) string {
+	kinds := what + " is admitted only on an int declaring both min and max, " +
 		"or an enum with a non-empty domain"
 	switch {
 	case decl.Kind == "int" && decl.Min != nil && decl.Max != nil:
@@ -56,26 +81,35 @@ func parseStep(decl TagDecl, raw map[string]any) (int, string) {
 		// cannot compute is not one the loader enumerates. It refuses the
 		// same way the kind arm does, naming the admitted kinds (`0030:F1`).
 		if _, ok := resolve.IntWidth(*decl.Min, *decl.Max); !ok {
-			return 0, fmt.Sprintf("a step cannot enumerate int bound {%d..%d}: its width is not representable; %s",
-				*decl.Min, *decl.Max, kinds)
+			return fmt.Sprintf("%s cannot enumerate int bound {%d..%d}: its width is not representable; %s",
+				what, *decl.Min, *decl.Max, kinds)
 		}
 	case decl.Kind == "enum" && len(decl.Domain) > 0:
-		// Both guards are step-scoped: the step indexes positions and mints
-		// the cell as a suffix element, so a repeated member or one carrying
-		// the separator is refused here, never on the declaration.
-		if dup, ok := firstDuplicate(decl.Domain); ok {
-			return 0, "a step cannot index a domain that repeats the member " + strconv.Quote(dup)
-		}
-		for _, m := range decl.Domain {
-			if strings.Contains(m, suffixSep) {
-				return 0, "a step cannot suffix the member " + strconv.Quote(m) +
-					", which contains the expansion-suffix separator " + suffixSep
-			}
-		}
 	default:
-		return 0, kinds
+		return kinds
 	}
-	return int(n), ""
+	return ""
+}
+
+// cellDomainDetail is finiteKindDetail for a tag whose cells become suffix
+// elements: a step's, or a cross-tag source's.
+func cellDomainDetail(decl TagDecl, what string) string {
+	if detail := finiteKindDetail(decl, what); detail != "" || decl.Kind != "enum" {
+		return detail
+	}
+	// Both guards are scoped to the walk: it indexes positions and mints the
+	// cell as a suffix element, so a repeated member or one carrying the
+	// separator is refused here, never on the declaration.
+	if dup, ok := firstDuplicate(decl.Domain); ok {
+		return what + " cannot index a domain that repeats the member " + strconv.Quote(dup)
+	}
+	for _, m := range decl.Domain {
+		if strings.Contains(m, suffixSep) {
+			return what + " cannot suffix the member " + strconv.Quote(m) +
+				", which contains the expansion-suffix separator " + suffixSep
+		}
+	}
+	return ""
 }
 
 // stepCells yields a stepped declaration's CANDIDATE cells in its own domain
@@ -198,6 +232,7 @@ func (l *loader) resolveStep(id string, spec stepSpec, predicates []Atom, ev res
 	}
 
 	point := stepPoint{key: spec.key}
+	var values []string
 	for i, cell := range stepCells(spec.decl, positive) {
 		if !admits(positive, cell, ev) {
 			continue
@@ -216,12 +251,13 @@ func (l *loader) resolveStep(id string, spec stepSpec, predicates []Atom, ev res
 				": cell "+cell+" steps to the reserved value "+ClearSentinel)
 		}
 		point.cells = append(point.cells, cell)
-		point.values = append(point.values, value)
+		values = append(values, value)
 	}
 	if len(point.cells) == 0 {
 		return stepPoint{}, bad("the step admits no cell: no member of " + spec.key +
 			"'s domain satisfies every positive atom the rule authors on it")
 	}
+	point.writes = []cellWrite{{key: spec.key, values: values}}
 	return point, nil
 }
 

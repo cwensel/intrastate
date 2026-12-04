@@ -20,23 +20,37 @@ import (
 // are legitimately match-only and are NOT block-agnostic — the `eq`/`in`
 // operator restriction and the `#` reservation in `in` members, since only
 // match blocks expand (`0002:C17`).
-func (l *loader) atomsFromBlock(block map[string]map[string]any, b Block, owner string) ([]Atom, error) {
+//
+// The cross-tag guard tokens `eq_tag`/`ne_tag` are intercepted here, before
+// the operator-set check, and returned as tag pairs rather than atoms:
+// they are load-time sugar `expand` renders into literal atoms (crosstag.go).
+// Only a `guard.all` block can return any; every other block refuses them.
+func (l *loader) atomsFromBlock(block map[string]map[string]any, b Block, owner string) ([]Atom, []tagPair, error) {
 	var out []Atom
+	var pairs []tagPair
 	for _, key := range slices.Sorted(maps.Keys(block)) {
 		decl, ok := l.model.Tags[key]
 		if !ok {
-			return nil, fail(CatUnknownTag, owner+" references the undeclared tag "+key)
+			return nil, nil, fail(CatUnknownTag, owner+" references the undeclared tag "+key)
 		}
 		predicates := block[key]
 		for _, op := range slices.Sorted(maps.Keys(predicates)) {
+			if isTagOperator(op) {
+				pair, err := l.tagPairFrom(decl, key, op, predicates[op], b, owner)
+				if err != nil {
+					return nil, nil, err
+				}
+				pairs = append(pairs, pair)
+				continue
+			}
 			atom, err := l.atom(decl, key, op, predicates[op], b, owner)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			out = append(out, atom)
 		}
 	}
-	return out, nil
+	return out, pairs, nil
 }
 
 // atom validates one authored predicate and renders it.
@@ -413,17 +427,20 @@ func (l *loader) normalizeRule(rule *sourceRule, id string, setKeys []string) ([
 		inherited = append(inherited, atoms...)
 	}
 
-	local, err := l.atomsFromBlock(rule.Match, BlockMatch, "rule "+id+" match")
+	// Only guard.all yields tag pairs; the match and unless blocks refuse
+	// them, so their pair results are always empty.
+	local, _, err := l.atomsFromBlock(rule.Match, BlockMatch, "rule "+id+" match")
 	if err != nil {
 		return nil, err
 	}
 
 	var guardAll, guardUnless []Atom
+	var pairs []tagPair
 	if rule.Guard != nil {
-		if guardAll, err = l.atomsFromBlock(rule.Guard.All, BlockAll, "rule "+id+" guard.all"); err != nil {
+		if guardAll, pairs, err = l.atomsFromBlock(rule.Guard.All, BlockAll, "rule "+id+" guard.all"); err != nil {
 			return nil, err
 		}
-		if guardUnless, err = l.atomsFromBlock(rule.Guard.Unless, BlockUnless, "rule "+id+" guard.unless"); err != nil {
+		if guardUnless, _, err = l.atomsFromBlock(rule.Guard.Unless, BlockUnless, "rule "+id+" guard.unless"); err != nil {
 			return nil, err
 		}
 	}
@@ -455,10 +472,17 @@ func (l *loader) normalizeRule(rule *sourceRule, id string, setKeys []string) ([
 	}
 	predicates = mergeAtoms(predicates, guardAll, guardUnless)
 
-	writes, requiresOwned, steps, err := l.renderWrites(rule, id, isEscape, predicates)
+	writes, requiresOwned, steps, froms, err := l.renderWrites(rule, id, isEscape, predicates)
 	if err != nil {
 		return nil, err
 	}
+	// The cross-tag forms resolve after the steps, so a source the rule also
+	// steps is refused rather than walked twice.
+	cross, err := l.resolveCross(id, froms, pairs, predicates, steps)
+	if err != nil {
+		return nil, err
+	}
+	steps = append(steps, cross...)
 	if rule.Gate != nil {
 		for _, gid := range *rule.Gate {
 			if _, ok := l.model.Gates[gid]; !ok {
@@ -598,13 +622,18 @@ func (l *loader) outcomeBinding(id string, matchAtoms []Atom) (Atom, error) {
 // like any other written key, with a placeholder `expand` replaces per
 // cell, so `RequiresOwned` names it. Every refusal a step mints fires here,
 // before `expand` is called.
-func (l *loader) renderWrites(rule *sourceRule, id string, isEscape bool, predicates []Atom) ([]TagValue, []string, []stepPoint, error) {
+//
+// A `{ from = "<tag>" }` write is placed the same way and returned
+// validated but unwalked: its cells are its SOURCE's, resolved beside the
+// rule's cross-tag guards (crosstag.go).
+func (l *loader) renderWrites(rule *sourceRule, id string, isEscape bool, predicates []Atom) ([]TagValue, []string, []stepPoint, []fromSpec, error) {
 	if isEscape {
-		return nil, nil, nil, nil
+		return nil, nil, nil, nil, nil
 	}
 
 	assignments := map[string][]string{}
 	var specs []stepSpec
+	var froms []fromSpec
 	// A decision-table ordinary rule carries no write block (`0010:C2`), so
 	// there is nothing to render; the row normalizes to empty
 	// Writes/NextTags/RequiresOwned exactly as an escape row does. The
@@ -615,7 +644,7 @@ func (l *loader) renderWrites(rule *sourceRule, id string, isEscape bool, predic
 		for _, key := range slices.Sorted(maps.Keys(*rule.Write)) {
 			decl, ok := l.model.Tags[key]
 			if !ok {
-				return nil, nil, nil, fail(CatUnknownTag, "rule "+id+" writes the undeclared tag "+key)
+				return nil, nil, nil, nil, fail(CatUnknownTag, "rule "+id+" writes the undeclared tag "+key)
 			}
 			// `write to non-owned tag` is a RULE-level refusal, decidable from
 			// one rule plus the declarations (Failure Modes). It is what
@@ -628,7 +657,7 @@ func (l *loader) renderWrites(rule *sourceRule, id string, isEscape bool, predic
 			// the model's wiring for a defect in the rule and collapse two
 			// categories `0002:C24` states separately.
 			if decl.Provenance != ProvenanceOwned {
-				return nil, nil, nil, fail(CatWriteToNonOwnedTag,
+				return nil, nil, nil, nil, fail(CatWriteToNonOwnedTag,
 					"rule "+id+" writes the "+string(decl.Provenance)+" tag "+key)
 			}
 			raw := (*rule.Write)[key]
@@ -636,9 +665,18 @@ func (l *loader) renderWrites(rule *sourceRule, id string, isEscape bool, predic
 			// write path only: `[initial]` and predicate literals keep the
 			// literal-only grammar and their own categories.
 			if table, ok := raw.(map[string]any); ok {
+				if _, isFrom := table[fromKey]; isFrom {
+					spec, err := l.parseFrom(id, key, decl, table)
+					if err != nil {
+						return nil, nil, nil, nil, err
+					}
+					froms = append(froms, spec)
+					assignments[key] = []string{""}
+					continue
+				}
 				n, detail := parseStep(decl, table)
 				if detail != "" {
-					return nil, nil, nil, fail(CatMalformedTagDeclaration, "rule "+id+" write "+key+": "+detail)
+					return nil, nil, nil, nil, fail(CatMalformedTagDeclaration, "rule "+id+" write "+key+": "+detail)
 				}
 				specs = append(specs, stepSpec{key: key, decl: decl, n: n})
 				assignments[key] = []string{""}
@@ -646,17 +684,17 @@ func (l *loader) renderWrites(rule *sourceRule, id string, isEscape bool, predic
 			}
 			members, err := valueMembers(raw)
 			if err != nil {
-				return nil, nil, nil, fail(CatMalformedTagDeclaration, "rule "+id+" write "+key+": "+err.Error())
+				return nil, nil, nil, nil, fail(CatMalformedTagDeclaration, "rule "+id+" write "+key+": "+err.Error())
 			}
 			if slices.Contains(members, ClearSentinel) {
-				return nil, nil, nil, fail(CatReservedTagValue,
+				return nil, nil, nil, nil, fail(CatReservedTagValue,
 					"rule "+id+" write "+key+" authors the reserved value "+ClearSentinel)
 			}
 			// A write-block value's kind and domain conformance is filed under
 			// the declaration category (deviations.md D3): `0002:C24` names no
 			// dedicated category, and D3's check names this one.
 			if err := conform(decl, "eq", members); err != nil {
-				return nil, nil, nil, fail(CatMalformedTagDeclaration, "rule "+id+" write "+key+": "+err.Error())
+				return nil, nil, nil, nil, fail(CatMalformedTagDeclaration, "rule "+id+" write "+key+": "+err.Error())
 			}
 			// A write REPLACES: for a set kind the array literal is the whole
 			// new set, and it normalizes to a member-sorted sequence rather
@@ -669,7 +707,7 @@ func (l *loader) renderWrites(rule *sourceRule, id string, isEscape bool, predic
 				// for the declared kind and is refused rather than truncated
 				// at the seam, where `resolve.Tag.Value` is one string and
 				// RDR 0004's read-back compares it for equality.
-				return nil, nil, nil, fail(CatMalformedTagDeclaration,
+				return nil, nil, nil, nil, fail(CatMalformedTagDeclaration,
 					"rule "+id+" write "+key+": kind "+decl.Kind+
 						" holds one value, not a member sequence")
 			}
@@ -685,20 +723,24 @@ func (l *loader) renderWrites(rule *sourceRule, id string, isEscape bool, predic
 		for _, key := range *rule.Clear {
 			decl, ok := l.model.Tags[key]
 			if !ok {
-				return nil, nil, nil, fail(CatUnknownTag, "rule "+id+" clears the undeclared tag "+key)
+				return nil, nil, nil, nil, fail(CatUnknownTag, "rule "+id+" clears the undeclared tag "+key)
 			}
 			// A clear IS a `<clear>` write (`0002:C23`) and `0002:C14`
 			// derives `RequiresOwned` from the write block AND clear list,
 			// so it carries the same provenance obligation.
 			if decl.Provenance != ProvenanceOwned {
-				return nil, nil, nil, fail(CatWriteToNonOwnedTag,
+				return nil, nil, nil, nil, fail(CatWriteToNonOwnedTag,
 					"rule "+id+" clears the "+string(decl.Provenance)+" tag "+key)
 			}
 			// A key both stepped and cleared is refused BEFORE any cell is
 			// walked, so the collision is what the author is told (`0030:C1`).
 			if slices.ContainsFunc(specs, func(s stepSpec) bool { return s.key == key }) {
-				return nil, nil, nil, fail(CatMalformedTagDeclaration,
+				return nil, nil, nil, nil, fail(CatMalformedTagDeclaration,
 					"rule "+id+" write "+key+": the key is both stepped and named in the clear list")
+			}
+			if slices.ContainsFunc(froms, func(f fromSpec) bool { return f.key == key }) {
+				return nil, nil, nil, nil, fail(CatMalformedTagDeclaration,
+					"rule "+id+" write "+key+": the key is both copied and named in the clear list")
 			}
 			assignments[key] = []string{ClearSentinel}
 		}
@@ -710,7 +752,7 @@ func (l *loader) renderWrites(rule *sourceRule, id string, isEscape bool, predic
 		for _, spec := range specs {
 			point, err := l.resolveStep(id, spec, predicates, ev)
 			if err != nil {
-				return nil, nil, nil, err
+				return nil, nil, nil, nil, err
 			}
 			steps = append(steps, point)
 		}
@@ -725,7 +767,7 @@ func (l *loader) renderWrites(rule *sourceRule, id string, isEscape bool, predic
 	for _, key := range keys {
 		writes = append(writes, TagValue{Key: key, Value: slices.Clone(assignments[key])})
 	}
-	return writes, slices.Clone(keys), steps, nil
+	return writes, slices.Clone(keys), steps, froms, nil
 }
 
 // emitSequence renders the authored `[rule.emit]` block as the key-sorted
@@ -793,6 +835,11 @@ func sortedList(in *[]string) []string {
 // both write carriers, and the cell as a suffix element even at one
 // admitted cell. Step points order among the other candidates by KEY
 // (`0030:D-identity`).
+//
+// A cross-tag point is the same choice point over its SOURCE tag: the per-cell
+// source atom lands exactly as a stepped tag's does, each `{ from }` target
+// writes the cell, each comparison adds its minted `guard.all` atom, and the
+// suffix element is the source cell (crosstag.go).
 func expand(base Row, predicates []Atom, outcome Atom, writes []TagValue, steps []stepPoint) []Row {
 	// The outcome atom participates in the product like any other
 	// expanding match atom, in the same sort order, but its chosen member
@@ -878,10 +925,15 @@ func expand(base Row, predicates []Atom, outcome Atom, writes []TagValue, steps 
 						atoms = append(atoms,
 							Atom{Key: c.step.key, Block: BlockAll, Operator: "eq", Literal: []string{cell}})
 					}
+					if c.step.atoms != nil {
+						atoms = append(atoms, c.step.atoms[j]...)
+					}
 					w := cloneTagValues(writeSets[i])
-					for k := range w {
-						if w[k].Key == c.step.key {
-							w[k].Value = []string{c.step.values[j]}
+					for _, cw := range c.step.writes {
+						for k := range w {
+							if w[k].Key == cw.key {
+								w[k].Value = []string{cw.values[j]}
+							}
 						}
 					}
 					grown = append(grown, next)

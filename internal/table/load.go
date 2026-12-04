@@ -1933,7 +1933,8 @@ func (l *loader) loadContexts() error {
 	l.resolved = make(map[string][]Atom, len(l.doc.Context))
 
 	for id, ctx := range l.doc.Context {
-		atoms, err := l.atomsFromBlock(ctx.Match, BlockMatch, "context "+id)
+		// A context carries match blocks only, which refuse tag pairs.
+		atoms, _, err := l.atomsFromBlock(ctx.Match, BlockMatch, "context "+id)
 		if err != nil {
 			return err
 		}

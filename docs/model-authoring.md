@@ -203,7 +203,10 @@ gte = 1
 The operator vocabulary is **closed at eight**, and an unadmitted token is
 refused as `malformed_predicate_atom` in every block. Which *kinds* each
 operator accepts is decided by the matrix below, and an unadmitted
-operator/kind pair is refused as `malformed_predicate_atom` too:
+operator/kind pair is refused as `malformed_predicate_atom` too. (`eq_tag`
+and `ne_tag` are admitted under `guard.all`, but they are not operators: they
+compare two tags and expand at load into the literal atoms below — see
+[copying and comparing two tags](#copying-and-comparing-two-tags).)
 
 | operator | accepts kinds | literal shape |
 | --- | --- | --- |
@@ -1269,6 +1272,73 @@ Four hazards are not visible from the form itself:
   what you see is `lint` not returning, with nothing in-band to say why.
   The declared `min..max` width does not drive this — the admitted-cell
   count does — so narrow the rule's atoms to fix it.
+
+#### Copying and comparing two tags
+
+A tag that mirrors another — a published copy of a canonical value — would
+otherwise take one rule per member to copy the value, and one more per
+member to recognise that the two already agree. Two load-time forms write
+that diagonal once: a write `{ from = "<tag>" }`, and the `guard.all`
+comparisons `eq_tag` and `ne_tag`.
+
+```toml
+[[rule]]
+id = "agree"
+advance = false
+[rule.match.recognized]
+eq = "sync"
+[rule.guard.all.mirror]
+eq_tag = "status"
+[rule.emit]
+op = "none"
+
+[[rule]]
+id = "flip"
+[rule.match.recognized]
+eq = "sync"
+[rule.guard.all.mirror]
+ne_tag = "status"
+[rule.write]
+mirror = { from = "status" }
+```
+
+As with a step, each rule expands into one literal row per **admitted
+cell** — here a member of the SOURCE tag, `status`, that satisfies every
+positive atom the rule authors on it; `unless` is not consulted. Each row
+guards `status` `eq = <cell>` (a match `in` on the source narrows the cells
+and each row then MATCHES `eq = <cell>`, as for a stepped tag), and the cell
+is appended to the row identity: `flip#a`, `flip#b`, … Per cell:
+
+- `mirror = { from = "status" }` writes the cell into `mirror`;
+- `eq_tag = "status"` adds the `guard.all` atom `mirror` `eq = <cell>`;
+- `ne_tag = "status"` adds the `guard.all` atom `mirror` `in` over every
+  other member of `mirror`'s domain, since `guard.all` conjoins and there is
+  no `ne` operator.
+
+One rule's forms over one source share its cells, so a row reads one source
+value throughout. No row carries `eq_tag` or `ne_tag`: lint, `graph` and
+`flow` see only the literal rows, exactly as if they were written by hand.
+
+The forms are fenced, and everything outside the fence refuses at load:
+
+- Both tags are an `enum` with a non-empty `domain` or an `int` declaring
+  both `min` and `max`, and both are the same kind. Neither is `recognized`,
+  and a tag is never related to itself. An undeclared tag is `unknown_tag`.
+- A `{ from }` source's domain must lie within the target's; the refusal is
+  `malformed_tag_declaration` naming the first member or the bound outside
+  it, as are a key both copied and cleared, a source the same rule steps,
+  and a rule admitting no source cell. `{ from = "<clear>" }` is
+  `reserved_tag_value`.
+- `eq_tag` and `ne_tag` are admitted under `guard.all` only; under a match
+  block or `guard.unless` they are `malformed_predicate_atom`, and so is an
+  admitted source cell outside the compared tag's domain — narrow the source
+  with a `guard.all` atom.
+- There is no `lt_tag`, `in_tag` or other tag-operand form: those tokens
+  stay unknown operators.
+
+`ne_tag`'s `in` lists every other member of the compared tag, so over an
+`int` it is as long as the declared width. As for a step, the admitted-cell
+count is what lint pays for.
 
 #### Removing an owned tag: `clear`
 
