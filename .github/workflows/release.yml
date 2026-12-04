@@ -1,9 +1,10 @@
 name: Release
 
 # The TAGGED half of distribution. Pushing a `v*` tag publishes a GitHub
-# Release carrying a tarball per platform plus checksums.txt — the artifacts
-# an unauthenticated `curl` (or the Release page) can fetch, and the reason
-# this repo being public buys a simpler mechanism than a private one can use.
+# Release carrying an archive per platform (`.tar.gz`, or `.zip` on Windows)
+# plus checksums.txt — the artifacts an unauthenticated `curl` (or the
+# Release page) can fetch, and the reason this repo being public buys a
+# simpler mechanism than a private one can use.
 #
 # The untagged half is the `snapshot` job in ci.yml. Both drive the same
 # `.goreleaser.yaml`; that one passes `--snapshot` to suppress publishing.

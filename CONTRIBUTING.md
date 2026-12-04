@@ -108,8 +108,8 @@ cross-compiles every target; there is no per-OS matrix.
 
 **Tagged releases** are the installable artifact. Pushing a `v*` tag runs
 `.github/workflows/release.yml`, which re-runs `make check` against the
-tagged commit and then publishes a GitHub Release with a tarball per
-platform plus `checksums.txt`:
+tagged commit and then publishes a GitHub Release with an archive per
+platform (`.tar.gz`, or `.zip` on Windows) plus `checksums.txt`:
 
 ```sh
 git tag -a v0.1.0 -m 'v0.1.0'
