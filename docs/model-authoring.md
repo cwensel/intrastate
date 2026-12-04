@@ -619,7 +619,10 @@ argv0 resolves one of three ways: a bare name through the CLI's own
 `PATH`; a name carrying a path separator, like `bin/review-state` above,
 against the directory of the model file; an absolute name as written. The
 process working directory is never consulted — a separator-bearing argv0
-in a model with no source file refuses rather than falling back to it.
+in a model with no source file refuses before spawn rather than falling
+back to it, as `flow-accessor-request-refused` at exit 2: the model, not
+the environment, is what must change. A bare name missing from `PATH` is
+the environment, and refuses as `flow-accessor-failed` at exit 3.
 
 Two placeholders exist, and each is recognized only as a **whole** argv
 element. `--file={artifact}` is not a placeholder; it, and any other
@@ -628,7 +631,8 @@ element. `--file={artifact}` is not a placeholder; it, and any other
 - `{artifact}` — the path the caller binds to the entry's `role` with
   `--artifact`. It must be absolute: a relative or `-`-prefixed path
   refuses before spawn rather than being resolved against a directory the
-  tool does not share.
+  tool does not share, as `flow-accessor-request-refused` at exit 2 —
+  re-running the request unchanged cannot succeed.
 - `{tag.<key>}` — the value this invocation binds for a declared tag key
   (`--tag <key>=<value>`). A key the model does not declare is
   `command_unknown_placeholder`. An unbound key, or one bound to a

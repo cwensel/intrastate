@@ -912,10 +912,18 @@ func refuse(detail string) error {
 // It also builds `0025:C6`'s gate refusal (see `gateRefusal`), a missing
 // opt-in being a property of the request on the same reasoning.
 //
+// It also builds two of 0025's own pre-spawn refusals, which C2 fixes in
+// class (`execution_failure`) but not in exit group: a non-absolute or
+// `-`-led `{artifact}` path (the caller's `--artifact` binding) and a
+// separator-bearing argv0 in a model with no source file. No change to
+// the environment repairs either, so exit 3's "retry unchanged" would
+// invite a loop that can never succeed.
+//
 // It is deliberately a SIBLING of `refuse` rather than a widening of it:
-// 0025's other pre-spawn refusals — the argv0 deny-list, a non-absolute
-// `{artifact}` path — keep their existing routing, which this record
-// does not amend.
+// the refusals that stay on `refuse` are environmental (the platform
+// check) or guards only an in-memory model reaches, and a bare argv0
+// missing from PATH is `wrap`ped at exit 3, the tool being absent from
+// the environment.
 func refuseRequest(detail string) error {
 	return &accessor.ExecError{Detail: detail, Err: accessor.ErrDeclaredRequest}
 }
@@ -994,7 +1002,11 @@ func substitute(declared []string, art accessor.Artifact) ([]string, error) {
 			// base is the failure this refusal exists to prevent
 			// (`0025:C2`, premortem P-3).
 			if !filepath.IsAbs(art.Path) || strings.HasPrefix(art.Path, "-") {
-				return nil, refuse("artifact path must be absolute for a " +
+				//
+				// The path is the caller's own binding, so the refusal is
+				// about the REQUEST (exit 2): re-issued unchanged it can
+				// never succeed.
+				return nil, refuseRequest("artifact path must be absolute for a " +
 					"command entry; the role `" + art.Role + "` is bound to " +
 					strconv.Quote(art.Path) +
 					", which a tool can parse as a flag or resolve against " +
@@ -1028,7 +1040,9 @@ func resolveArgv0(argv0, baseDir string) (string, error) {
 		}
 		return resolved, nil
 	case baseDir == "":
-		return "", refuse("the argv0 " + strconv.Quote(argv0) +
+		// A model/request defect, not the environment: the request
+		// group (exit 2), unlike the bare-name arm's PATH miss above.
+		return "", refuseRequest("the argv0 " + strconv.Quote(argv0) +
 			" carries a path separator and resolves against the model " +
 			"file's directory, but this model has no source file; the " +
 			"process working directory is never the fallback")

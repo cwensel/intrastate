@@ -481,3 +481,108 @@ func asCLIErr(t *testing.T, err error) *clierr.CLIError {
 	}
 	return ce
 }
+
+// --- the exit group of the caller-side pre-spawn refusals -----------------
+
+// A relative `--artifact` on a command entry is refused before spawn
+// (`0025:C2`), and the refusal is about the REQUEST: the caller bound the
+// path, so re-issuing it unchanged can never succeed. It therefore takes
+// the request code and exit 2 (JDR 0001 §D10 rule 1), as the gate refusal
+// above does — never exit 3's "repair the environment and retry".
+// ADVERSARIAL
+func TestRelativeArtifactOnACommandEntryRefusesTheRequestBeforeSpawn(t *testing.T) {
+	t.Run("no child spawns, and the refusal is exit 2", func(t *testing.T) {
+		dir := t.TempDir()
+		trace := filepath.Join(dir, "spawned")
+		model := writeCommandReadModel(t, dir, traceArgv(t, trace))
+
+		_, _, err := runCmd(t, "flow", "read-state",
+			"--model", model,
+			"--artifact", "state="+filepath.Join("relative", "state.cfg"),
+			"--allow-commands",
+			"--as=json")
+
+		if err == nil {
+			t.Fatal("a relative --artifact on a command entry was not refused")
+		}
+		if code := clierr.ErrorCode(err); code != codeRequestRefused {
+			t.Errorf("code = %q; want %q — the caller bound the path, so the "+
+				"refusal is about the request", code, codeRequestRefused)
+		}
+		if got := clierr.ExitCodeFor(err); got != 2 {
+			t.Errorf("exit = %d; want 2 — re-issuing the identical request "+
+				"cannot succeed", got)
+		}
+		if _, serr := os.Stat(trace); serr == nil {
+			t.Error("a child ran; the refusal is before spawn")
+		}
+
+		// The discriminating half: the SAME model with an absolute path
+		// spawns, so the refusal above is about the path and nothing else.
+		_, _, _ = runCmd(t, "flow", "read-state",
+			"--model", model,
+			"--artifact", "state="+filepath.Join(dir, "state.cfg"),
+			"--allow-commands",
+			"--as=json")
+		if _, serr := os.Stat(trace); serr != nil {
+			t.Errorf("no child ran for an absolute --artifact; the path must be "+
+				"the only thing that stopped the invocation above: %v", serr)
+		}
+	})
+
+	t.Run("set-state refuses a relative path and applies an absolute one", func(t *testing.T) {
+		requireGit(t)
+
+		dir := t.TempDir()
+		model := writeCommandModel(t, dir, []string{writeWrapper(t, dir)})
+
+		_, _, err := runCmd(t, "flow", "set-state",
+			"--model", model,
+			"--artifact", "state=state.cfg",
+			"--write", "status=final",
+			"--allow-commands",
+			"--as=json")
+		if code := clierr.ErrorCode(err); code != codeRequestRefused {
+			t.Errorf("set-state with a relative --artifact: code = %q; want %q",
+				code, codeRequestRefused)
+		}
+		if got := clierr.ExitCodeFor(err); got != 2 {
+			t.Errorf("set-state with a relative --artifact: exit = %d; want 2", got)
+		}
+
+		if _, _, err := runCmd(t, "flow", "set-state",
+			"--model", model,
+			"--artifact", "state="+filepath.Join(dir, "state.cfg"),
+			"--write", "status=final",
+			"--allow-commands",
+			"--as=json"); err != nil {
+			t.Fatalf("set-state with an absolute --artifact refused: %v", err)
+		}
+	})
+}
+
+// The negative: a BARE argv0 missing from PATH is an environment condition
+// (the tool is not installed), not a defect of the request, so it keeps
+// `flow-accessor-failed` and exit 3's "repair the environment" advice.
+// BOUNDARY
+func TestABareArgv0MissingFromPathStaysAnEnvironmentFailure(t *testing.T) {
+	dir := t.TempDir()
+	model := writeCommandReadModel(t, dir, []string{"intrastate-no-such-tool-xyz"})
+
+	_, _, err := runCmd(t, "flow", "read-state",
+		"--model", model,
+		"--artifact", "state="+filepath.Join(dir, "state.cfg"),
+		"--allow-commands",
+		"--as=json")
+
+	if err == nil {
+		t.Fatal("a bare argv0 missing from PATH did not refuse")
+	}
+	if code := clierr.ErrorCode(err); code != codeAccessorFailed {
+		t.Errorf("code = %q; want %q — a missing tool is the environment",
+			code, codeAccessorFailed)
+	}
+	if got := clierr.ExitCodeFor(err); got != 3 {
+		t.Errorf("exit = %d; want 3 — installing the tool repairs it", got)
+	}
+}

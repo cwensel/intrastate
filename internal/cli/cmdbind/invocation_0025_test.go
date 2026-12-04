@@ -168,6 +168,14 @@ func TestReq20_ARelativeOrDashLedArtifactPathRefusesBeforeSpawn(t *testing.T) {
 				t.Errorf("Detail = %q; want it to say the artifact path must be "+
 					"absolute for a command entry", ee.Detail)
 			}
+			// The path is the caller's own --artifact binding, so the
+			// refusal is about the REQUEST (exit 2): re-issuing it unchanged
+			// can never succeed, which exit 3's "repair the environment and
+			// retry" would invite.
+			if !errors.Is(err, accessor.ErrDeclaredRequest) {
+				t.Errorf("the refusal does not wrap accessor.ErrDeclaredRequest, "+
+					"so it routes to exit 3: %v", err)
+			}
 			// BEFORE spawn: absence of a spawn, asserted by the trace file
 			// the child would have written had it run.
 			if _, serr := os.Stat(trace); serr == nil {
@@ -270,6 +278,13 @@ func TestReq28_ASeparatorBearingArgv0WithNoBaseDirRefusesBeforeSpawn(t *testing.
 
 	if err == nil {
 		t.Fatal("a separator-bearing argv0 with no base dir did not refuse")
+	}
+	// A model with no source file cannot anchor the argv0, and no change
+	// to the environment repairs that: it is a model/request defect, the
+	// exit-2 group, not exit 3.
+	if !errors.Is(err, accessor.ErrDeclaredRequest) {
+		t.Errorf("the refusal does not wrap accessor.ErrDeclaredRequest, so "+
+			"it routes to exit 3: %v", err)
 	}
 	if _, serr := os.Stat(trace); serr == nil {
 		t.Error("a child ran; the refusal is at construction, before any spawn")
@@ -817,6 +832,13 @@ func TestReq42_ASpawnFailureIsNeverClaimedByAnOverBroadExitMap(t *testing.T) {
 	if !errors.Is(err, exec.ErrNotFound) {
 		t.Errorf("errors.Is(err, exec.ErrNotFound) is false for a missing "+
 			"executable; the wrap must survive: %v", err)
+	}
+	// The negative of the request-refusal routing: a bare argv0 missing
+	// from PATH is an ENVIRONMENT condition (the tool is not installed), so
+	// it keeps exit 3's "repair the environment" group.
+	if errors.Is(err, accessor.ErrDeclaredRequest) {
+		t.Errorf("a bare argv0 missing from PATH wraps "+
+			"accessor.ErrDeclaredRequest; it is the environment, exit 3: %v", err)
 	}
 
 	t.Run("the read side too", func(t *testing.T) {
