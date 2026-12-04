@@ -37,6 +37,10 @@ These carry what the CLI surface cannot state about itself:
   bundled state machines and decision tables and of the five models a
   real consumer built on intrastate, with what lint proves about each.
   Start here to see the shapes before reading the grammar.
+- [otel-collector.md](otel-collector.md) — shipping the opt-in usage
+  log to an OpenTelemetry collector: a `file_log` receiver tails the
+  file, tag values are blanked before export, and intrastate itself
+  takes no OpenTelemetry dependency.
 
 ## Decision records
 
