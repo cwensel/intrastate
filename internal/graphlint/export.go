@@ -39,9 +39,11 @@ func NodeKey(n Node) string { return n.key() }
 // a second traversal that could drift from it.
 //
 // The edges are recovered over the SETTLED node set rather than recorded
-// during the widening. An edge discovered mid-fixpoint names a node that
-// may still widen, so its endpoint key would be stale; re-walking the
-// settled nodes names every endpoint by its final key. The walk runs the
+// during the traversal. Recovery equals the traversal's own edges because no
+// node widens after it is expanded (`reach`'s in-place widening arm is
+// unreachable, pinned by TestReachWideningArm_*), so re-walking the settled
+// nodes reproduces each expansion and names every endpoint by the key of the
+// node it folds into. The walk runs the
 // same `successorsOf` the fixpoint does, so no second traversal semantics
 // is introduced — it enumerates, it does not explore.
 //

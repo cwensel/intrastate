@@ -121,8 +121,9 @@ func reach(m *table.Model) (nodes []Node, complete bool) {
 
 	nodes = []Node{root}
 	// worklist carries the node indices whose successors are not yet
-	// settled. A node re-enters it whenever a join widens it, so every node
-	// downstream sees the wider value sets.
+	// computed. Each node enters it once, when it is appended: a node is
+	// never widened after it is expanded (below), so its first expansion
+	// is its only one.
 	worklist := []int{0}
 	complete = true
 
@@ -137,10 +138,20 @@ func reach(m *table.Model) (nodes []Node, complete bool) {
 		// Each successor folds into an EXISTING node whenever one already
 		// stands for every concrete view it stands for, so a cycle closes on
 		// the node it came from rather than minting a fresh one each time
-		// round. The lattice is finite — a finitely-declared tag ranges over
-		// its declared domain's subsets, a tag with no finite domain over
-		// {held, absent} — so the widening reaches a fixpoint, self-loops
+		// round. A successor no node covers is appended as a new node. The
+		// lattice is finite — a finitely-declared tag ranges over its
+		// declared domain's subsets, a tag with no finite domain over
+		// {held, absent} — so the node set reaches a fixpoint, self-loops
 		// and cycles included.
+		//
+		// The in-place widening arm below is unreachable: `indexOf` folds
+		// only into a node that `subsumes` the successor (same key set,
+		// covering value sets), so the join adds nothing and the key-equal
+		// guard always skips. Every node is therefore expanded at its final
+		// width, which is what lets `ReachGraph` recover the edges over the
+		// settled nodes. TestReachWideningArm_* pins it; relaxing `indexOf`
+		// to a non-covering match makes the arm live and that recovery an
+		// over-approximation.
 		for _, next := range successorsOf(m, nodes[i]) {
 			j := indexOf(nodes, next)
 			if j < 0 {
