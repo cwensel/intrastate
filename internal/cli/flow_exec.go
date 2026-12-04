@@ -307,6 +307,7 @@ func (r flowRequest) runReaders(ctx context.Context, names []string) (
 		recordReaderExecution(name)
 		result := exec.Read(ctx, name)
 		if result.Refused() {
+			noteAccessorRefusal(ctx, *result.Refusal)
 			return nil, nil, accessorFailure(*result.Refusal, phaseRead)
 		}
 
@@ -870,6 +871,7 @@ func (r flowRequest) runGates(ctx context.Context, gates []string) (
 			result.Refusal.Class != accessor.ClassGateIndeterminate {
 			// Timeout or execution failure: an ACCESSOR refusal, exit 3,
 			// never folded into a verdict.
+			noteAccessorRefusal(ctx, *result.Refusal)
 			return nil, accessorFailure(*result.Refusal, phaseGate)
 		}
 		out = append(out, gateResult{

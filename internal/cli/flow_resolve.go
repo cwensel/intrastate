@@ -223,18 +223,24 @@ func runFlowResolve(cmd *cobra.Command, _ []string) error {
 	if ce := respond.ValidateMode(cmd); ce != nil {
 		return respond.Fail(cmd, ce)
 	}
+	beginUsage(cmd)
+	usage := usageOf(cmd)
+	// Recorded before the request is built, so a request refused on its
+	// model or tags still carries the outcome it supplied.
+	outcome, _ := cmd.Flags().GetString("outcome")
+	usage.Set("outcome", outcome)
 
 	req, ce := buildRequest(cmd, true)
 	if ce != nil {
 		return respond.Fail(cmd, ce)
 	}
+	usage.Set("tags", observedTagMap(req.observed))
 
 	// An absent or empty `--outcome` is a CLI-side refusal; a value outside
 	// the model's alphabet is the KERNEL's unmodeled_outcome. The two carry
 	// different codes because they are different mistakes: one is a
 	// malformed request, the other a request the model does not recognise
 	// (REQ-54).
-	outcome, _ := cmd.Flags().GetString("outcome")
 	if outcome == "" {
 		return respond.Fail(cmd, userErr(codeTagInvalid, "outcome",
 			"flow resolve requires --outcome <tag>"))
@@ -263,10 +269,18 @@ func runFlowResolve(cmd *cobra.Command, _ []string) error {
 		return respond.Fail(cmd, kernelResolveFailure(err))
 	}
 	if result.Refused() {
+		// The kernel's refusal kind is the escape-class vocabulary: logged
+		// unescaped, it names the class an escape row would have to model
+		// to rescue this request.
+		usage.Set("escape_class", string(result.Refusal.Kind))
 		return respond.Fail(cmd, kernelFailure(*result.Refusal))
 	}
 
 	plan := result.Plan
+	// Recorded before the gates run, so a denied selection still names
+	// the rule it denied. `RuleID` is the authored id, so `in`-expanded
+	// siblings count as one rule.
+	usage.Set("rule", plan.RuleID)
 	row, found := rowByID(req.model, plan.RuleID)
 	if !found {
 		return respond.Fail(cmd, internalErr(codeAccessorFailed,
@@ -282,6 +296,7 @@ func runFlowResolve(cmd *cobra.Command, _ []string) error {
 		return respond.Fail(cmd, ce)
 	}
 	if ce := gateVerdictFailure(gates); ce != nil {
+		noteIndeterminateGate(usage, ce, gates)
 		return respond.Fail(cmd, ce)
 	}
 
@@ -352,6 +367,12 @@ func runFlowResolve(cmd *cobra.Command, _ []string) error {
 		// the plan exists.
 		payload.EscapeClass = escapeClassOf(row, req, owned, outcome, seam)
 	}
+
+	usage.Set("escaped", payload.Escaped)
+	usage.Set("escape_class", payload.EscapeClass)
+	usage.Set("dispositions", payload.Dispositions)
+	usage.Set("write_keys", usageKeys(payload.Writes))
+	usage.Set("clear_keys", payload.Clear)
 
 	// RDR 0023 `0023:C1` — the projection site, and the only place this verb
 	// reads `--plan-only`. It is AFTER the last `respond.Fail` return above,

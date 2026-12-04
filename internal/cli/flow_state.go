@@ -26,6 +26,7 @@ import (
 	"github.com/cwensel/intrastate/internal/accessor"
 	"github.com/cwensel/intrastate/internal/cli/clierr"
 	"github.com/cwensel/intrastate/internal/cli/respond"
+	"github.com/cwensel/intrastate/internal/cli/usagelog"
 	"github.com/cwensel/intrastate/internal/resolve"
 	"github.com/cwensel/intrastate/internal/table"
 	"github.com/spf13/cobra"
@@ -372,6 +373,7 @@ func runFlowSetState(cmd *cobra.Command, _ []string) error {
 	if ce := respond.ValidateMode(cmd); ce != nil {
 		return respond.Fail(cmd, ce)
 	}
+	beginUsage(cmd)
 
 	// `--tag` is parsed so its refusals still bite (an owned key through
 	// --tag is refused here as anywhere), but the parsed values are context
@@ -380,11 +382,13 @@ func runFlowSetState(cmd *cobra.Command, _ []string) error {
 	if ce != nil {
 		return respond.Fail(cmd, ce)
 	}
+	usageOf(cmd).Set("tags", observedTagMap(req.observed))
 
 	planned, clears, ce := parseWrites(cmd, req.model)
 	if ce != nil {
 		return respond.Fail(cmd, ce)
 	}
+	noteRequestedWrites(cmd, planned, clears)
 
 	// Group the planned mutations by the writer that serves them. Each
 	// writer applies its OWN keys and reads back; no cross-writer atomicity
@@ -416,6 +420,7 @@ func runFlowSetState(cmd *cobra.Command, _ []string) error {
 		result := exec.Write(cmd.Context(), name,
 			resolve.Plan{Writes: byWriter[name]})
 		if result.Refused() {
+			noteAccessorRefusal(cmd.Context(), *result.Refusal)
 			return respond.Fail(cmd, accessorFailure(*result.Refusal, phaseWrite))
 		}
 		writers = append(writers, name)
@@ -444,6 +449,21 @@ func runFlowSetState(cmd *cobra.Command, _ []string) error {
 	}
 
 	return respond.OK(cmd, respond.Success{Data: payload})
+}
+
+// noteRequestedWrites records the admitted write and clear keys before any
+// writer runs, so a write that fails part-way (or applies without
+// verifying) still names the keys it was asked to change.
+func noteRequestedWrites(cmd *cobra.Command, planned []resolve.Tag, clears []string) {
+	keys := make([]string, 0, len(planned))
+	for _, t := range planned {
+		if t.Value != table.ClearSentinel {
+			keys = append(keys, t.Key)
+		}
+	}
+	usage := usageOf(cmd)
+	usage.Set("write_keys", usagelog.SortedUnique(keys))
+	usage.Set("clear_keys", clears)
 }
 
 // parseWrites parses `--write name=value` and `--clear <key>` into one

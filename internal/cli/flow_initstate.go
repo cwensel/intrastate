@@ -226,6 +226,7 @@ func runFlowInitState(cmd *cobra.Command, _ []string) error {
 	if ce := respond.ValidateMode(cmd); ce != nil {
 		return respond.Fail(cmd, ce)
 	}
+	beginUsage(cmd)
 
 	// `--tag` is not registered on this verb: there is no verdict for
 	// observed context to inform, and the plan is the model's own root.
@@ -318,12 +319,16 @@ func runFlowInitState(cmd *cobra.Command, _ []string) error {
 		payload.Seeded = append(payload.Seeded, assignment.Key)
 	}
 	slices.Sort(payload.Seeded)
+	// Recorded before any writer runs, so a write that fails part-way (or
+	// applies without verifying) still names the keys it was asked to seed.
+	usageOf(cmd).Set("write_keys", payload.Seeded)
 
 	exec := accessor.NewExecutor(req.registry, req.artifactMap())
 	for _, name := range slices.Sorted(maps(byWriter)) {
 		result := exec.Write(cmd.Context(), name,
 			resolve.Plan{Writes: byWriter[name]})
 		if result.Refused() {
+			noteAccessorRefusal(cmd.Context(), *result.Refusal)
 			return respond.Fail(cmd, accessorFailure(*result.Refusal, phaseWrite))
 		}
 	}

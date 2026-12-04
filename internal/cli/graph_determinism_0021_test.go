@@ -313,7 +313,10 @@ func runBinary(t *testing.T, bin string, args []string, env ...string) string {
 	t.Helper()
 
 	cmd := exec.Command(bin, args...)
-	cmd.Env = append(os.Environ(), env...)
+	// The built binary is the one entry point that writes the usage log, so
+	// a developer's live log switch is stripped: a test run must not append
+	// to it.
+	cmd.Env = append(withoutUsageLog(os.Environ()), env...)
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -321,6 +324,17 @@ func runBinary(t *testing.T, bin string, args []string, env ...string) string {
 		t.Fatalf("%s %v: %v\nstderr: %s", bin, args, err, stderr.String())
 	}
 	return stdout.String()
+}
+
+// withoutUsageLog drops every INTRASTATE_USAGE_* variable from environ.
+func withoutUsageLog(environ []string) []string {
+	out := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		if !strings.HasPrefix(kv, "INTRASTATE_USAGE_") {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // assertGolden compares body against the committed golden, minting it when

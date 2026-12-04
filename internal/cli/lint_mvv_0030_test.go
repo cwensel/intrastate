@@ -1045,6 +1045,9 @@ func TestReq34_0030_NoEmittedVocabularyGainsAMember(t *testing.T) {
 		"flow-write-non-owned", "flow-write-readback-incomplete", "flow-write-readback-mismatch",
 		"flow-write-readback-timeout", "flow-write-unbound", "internal-error", "model-invalid",
 		"model-unreadable",
+		// Appended after this record by the opt-in usage log's switch
+		// refusals; the step form still adds none.
+		"usage-log-invalid", "usage-log-unwritable",
 	}
 	if got := c30CLICodes(t); !slices.Equal(got, wantCLI) {
 		t.Errorf("the CLIError codes the CLI declares = %v; want the golden %v", got, wantCLI)

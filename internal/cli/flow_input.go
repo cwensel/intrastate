@@ -176,6 +176,7 @@ func selectModel(cmd *cobra.Command) (*table.Model, string, *clierr.CLIError) {
 	}
 
 	src, err := os.ReadFile(path)
+	noteModel(cmd, path, src)
 	if err != nil {
 		// The CLI owns the read. This is a selection failure — the loader
 		// never saw these bytes, so it is emphatically not a load category

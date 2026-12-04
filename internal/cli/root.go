@@ -22,6 +22,7 @@ import (
 
 	"github.com/cwensel/intrastate/internal/cli/clierr"
 	"github.com/cwensel/intrastate/internal/cli/respond"
+	"github.com/cwensel/intrastate/internal/cli/usagelog"
 	"github.com/cwensel/intrastate/internal/version"
 	"github.com/spf13/cobra"
 )
@@ -150,6 +151,28 @@ Exit codes
   applied and was not verified. It is never reported as a write that
   did not occur.
 
+Usage log
+
+  ` + usagelog.EnvLog + ` opts in to a record of what intrastate decided,
+  refused, or failed at: one JSON line per flow resolve, flow set-state,
+  flow init-state, and lint, appended to the file it names.
+
+    ` + usageLogOffValues + `   off, the default: nothing is written
+    an absolute path             append one line per covered call
+    anything else                nothing is written; warns ` + codeUsageLogInvalid + `
+
+  ` + usagelog.EnvCaller + ` is copied verbatim into the line's caller
+  field, so a binding can tie lines to its session or run.
+
+  A line carries the verb, the model path and content hash, the exit
+  code and refusal code, the selected rule and escape class, the --tag
+  and --outcome values supplied, the planned or applied write and clear
+  keys, a failing accessor's id and class, finding codes with counts,
+  the elapsed time, the version, and a timestamp. It never carries an
+  artifact body, accessor output, or emit value. A line that cannot be
+  written warns ` + codeUsageLogUnwritable + ` and changes neither stdout nor
+  the exit code.
+
 Set values
 
   A set-valued tag crosses the CLI as a canonical JSON array — members
@@ -213,10 +236,12 @@ func NewRootCmd() *cobra.Command {
 	return cmd
 }
 
-// Execute is the process entry point: build the tree, run it, and map
-// the resulting error to an exit code.
+// Execute is the process entry point: build the tree, run it, write the
+// opt-in usage line (usage.go), and map the resulting error to an exit
+// code. The usage line is written here and nowhere else, so
+// ExecuteAndEmit alone never writes one.
 func Execute() {
-	if err := ExecuteAndEmit(NewRootCmd(), os.Args[1:]); err != nil {
+	if err := executeLogged(NewRootCmd(), os.Args[1:]); err != nil {
 		os.Exit(clierr.ExitCodeFor(err))
 	}
 }

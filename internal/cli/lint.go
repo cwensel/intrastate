@@ -135,6 +135,7 @@ func runLint(cmd *cobra.Command, _ []string) error {
 	if ce := respond.ValidateMode(cmd); ce != nil {
 		return respond.Fail(cmd, ce)
 	}
+	beginUsage(cmd)
 
 	// `lint` keeps its OWN selection codes, deliberately. RDR 0006 REQ-10
 	// makes this command's input contract normative and defers only
@@ -178,6 +179,7 @@ func runLint(cmd *cobra.Command, _ []string) error {
 	}
 
 	src, err := os.ReadFile(modelPath)
+	noteModel(cmd, modelPath, src)
 	if err != nil {
 		return respond.Fail(cmd, &clierr.CLIError{
 			Code:    "model-unreadable",
@@ -225,6 +227,7 @@ func runLint(cmd *cobra.Command, _ []string) error {
 		advisory = []clierr.Finding{}
 	}
 	advisory = append(advisory, nearMissFindings(advisories)...)
+	noteFindings(usageOf(cmd), advisory)
 	return respond.OK(cmd, respond.Success{Data: lintPayload{Findings: advisory}})
 }
 

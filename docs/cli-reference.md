@@ -154,6 +154,28 @@ Exit codes
   applied and was not verified. It is never reported as a write that
   did not occur.
 
+Usage log
+
+  INTRASTATE_USAGE_LOG opts in to a record of what intrastate decided,
+  refused, or failed at: one JSON line per flow resolve, flow set-state,
+  flow init-state, and lint, appended to the file it names.
+
+    unset, 0, false, off or no   off, the default: nothing is written
+    an absolute path             append one line per covered call
+    anything else                nothing is written; warns usage-log-invalid
+
+  INTRASTATE_USAGE_CALLER is copied verbatim into the line's caller
+  field, so a binding can tie lines to its session or run.
+
+  A line carries the verb, the model path and content hash, the exit
+  code and refusal code, the selected rule and escape class, the --tag
+  and --outcome values supplied, the planned or applied write and clear
+  keys, a failing accessor's id and class, finding codes with counts,
+  the elapsed time, the version, and a timestamp. It never carries an
+  artifact body, accessor output, or emit value. A line that cannot be
+  written warns usage-log-unwritable and changes neither stdout nor
+  the exit code.
+
 Set values
 
   A set-valued tag crosses the CLI as a canonical JSON array — members
