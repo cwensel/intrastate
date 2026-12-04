@@ -282,8 +282,9 @@ func TestAdv0028_2_GateOffReadBackPreCheckTakesTheRequestExitGroup(t *testing.T)
 // the clause's stated purpose while keeping its letter for the trivial
 // case.
 //
-// `flowbind/edit.go::prepare` `continue`s past any key with no planned
-// value, so such a rule never enters `plans` and `reAnchor` never sees it.
+// The writer once dropped any key with no planned value in `prepare`, so
+// such a rule never reached `reAnchor`; it now carries the rule as
+// unplanned and holds its selection STABLE (deviations D10).
 //
 // The fixture is the record's own `select:` grammar, not a contrivance:
 // `0028:C1.1` states "a line is SELECTED when the pattern matches ANYWHERE
@@ -334,41 +335,31 @@ func TestAdv0028_3_ReAnchorCoversRulesThisPlanDidNotName(t *testing.T) {
 		[]resolve.Tag{{Key: "status", Value: "Final (handover from alice)"}},
 	)
 
-	after := string(adv0028Read(t, path))
-
-	if err != nil {
-		// The contract-honouring outcome: `edit_anchor_unstable` before
-		// any write, because the `owner` rule's anchor no longer selects
-		// exactly its own line on the post-edit buffer.
-		if after != before {
-			t.Fatalf("the edit refused but the artifact changed: %q", after)
-		}
-		return
-	}
-
-	// The finding. The write landed, and the `owner` rule's anchor now
-	// selects TWO lines of the file this entry just produced.
-	hits := 0
-	for _, line := range adv0028Lines(after) {
-		if adv0028Contains(line, "alice") {
-			hits++
-		}
-	}
-	if hits > 1 {
+	// The contract's outcome, and the only one: `edit_anchor_unstable`
+	// naming the UNPLANNED `owner` rule, before any write, in the
+	// declared-edit group. Any other refusal — a different token, the
+	// planned rule named instead — is not this clause holding.
+	if err == nil {
 		t.Fatalf("the `status` rule's replacement poisoned the UNPLANNED "+
-			"sibling rule `%s.edit.owner`: its anchor now selects %d lines "+
-			"of the post-edit buffer, and the write applied anyway.\n"+
-			"`0028:C1.3` re-anchor: runs EVERY RULE'S anchor over the "+
+			"sibling rule `%s.edit.owner` and the write applied: "+
+			"`0028:C1.3` re-anchor runs EVERY RULE'S anchor over the "+
 			"post-edit buffer and refuses `edit_anchor_unstable` before any "+
-			"write; `edit.go::prepare` drops a rule whose key this plan did "+
-			"not name, so `reAnchor` never sees it.\n"+
-			"The clause's own stated purpose is what this defeats: it exists "+
-			"to stop a replacement \"poisoning a sibling rule's anchor ON "+
-			"THE NEXT RUN\" — and the next run is exactly the invocation "+
-			"that plans the sibling.\n"+
-			"Read-back cannot catch it either: `owner` is not in the plan, "+
-			"so the oracle never compares it. Silent at both ends.\n"+
-			"before = %q\nafter  = %q", adv0028Entry, hits, before, after)
+			"write.\nafter = %q", adv0028Entry, adv0028Read(t, path))
+	}
+	if !errors.Is(err, accessor.ErrDeclaredEdit) {
+		t.Errorf("err = %v; want it to wrap accessor.ErrDeclaredEdit", err)
+	}
+	var ee *accessor.ExecError
+	if !errors.As(err, &ee) {
+		t.Fatalf("refusal is not an *accessor.ExecError: %v", err)
+	}
+	for _, want := range []string{"edit_anchor_unstable", adv0028Entry + ".edit.owner"} {
+		if !adv0028Contains(ee.Detail, want) {
+			t.Errorf("Detail = %q; want it to carry %q", ee.Detail, want)
+		}
+	}
+	if after := string(adv0028Read(t, path)); after != before {
+		t.Errorf("the edit refused but the artifact changed: %q", after)
 	}
 }
 
@@ -412,24 +403,6 @@ func adv0028Read(t *testing.T, path string) []byte {
 		t.Fatalf("reading the fixture %s: %v", path, err)
 	}
 	return body
-}
-
-// adv0028Lines splits on "\n" for the ASSERTION only — the binding's own
-// splitter is what the contract governs and this one deliberately does not
-// stand in for it.
-func adv0028Lines(body string) []string {
-	var out []string
-	start := 0
-	for i := range len(body) {
-		if body[i] == '\n' {
-			out = append(out, body[start:i])
-			start = i + 1
-		}
-	}
-	if start < len(body) {
-		out = append(out, body[start:])
-	}
-	return out
 }
 
 func adv0028Contains(haystack, needle string) bool {

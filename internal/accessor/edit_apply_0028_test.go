@@ -35,6 +35,9 @@ package accessor_test
 import (
 	"context"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
@@ -251,6 +254,105 @@ func assertRefusedUntouched(
 		t.Errorf("the target's inode moved from %d to %d on a REFUSED apply; "+
 			"stage-and-rename ran when nothing should have been written", ino, got)
 	}
+}
+
+// assertNotApplied holds REQ-46's NOT APPLIED on a failed write: the
+// target's bytes and inode are unchanged, and the staging directory holds
+// only the target — no staged file survives the failure.
+func assertNotApplied(t *testing.T, path, before string, ino uint64) {
+	t.Helper()
+
+	if got := readBack(t, path); got != before {
+		t.Errorf("the target changed on a failed write:\n got %q\nwant %q", got, before)
+	}
+	if got := inodeOf(t, path); got != ino {
+		t.Errorf("the target's inode moved from %d to %d on a failed write", ino, got)
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatalf("read dir: %v", err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if want := []string{filepath.Base(path)}; !slices.Equal(names, want) {
+		t.Errorf("the directory holds %q after a failed write; want only %q — "+
+			"a staged file was left behind", names, want)
+	}
+}
+
+// assertOneStageAndRename parses the edit writer's source and holds REQ-47
+// and REQ-48's ONE write structurally: `stageAndRename` is called exactly
+// once, from `(*EditWriter).Apply`, outside any loop, and `os.Rename` is
+// called exactly once, from `stageAndRename`, outside any loop.
+func assertOneStageAndRename(t *testing.T, src string) {
+	t.Helper()
+
+	file, err := parser.ParseFile(token.NewFileSet(), src, nil, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatalf("parse %s: %v", src, err)
+	}
+
+	type site struct {
+		fn     string
+		looped bool
+	}
+	var stages, renames []site
+	for _, decl := range file.Decls {
+		fd, ok := decl.(*ast.FuncDecl)
+		if !ok || fd.Body == nil {
+			continue
+		}
+		name := fd.Name.Name
+		if fd.Recv != nil && len(fd.Recv.List) == 1 {
+			if star, ok := fd.Recv.List[0].Type.(*ast.StarExpr); ok {
+				if id, ok := star.X.(*ast.Ident); ok {
+					name = "(*" + id.Name + ")." + name
+				}
+			}
+		}
+		// The stack of open nodes: a loop or a function literal anywhere
+		// above a call can run it more than once.
+		var stack []ast.Node
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			if n == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
+			if call, ok := n.(*ast.CallExpr); ok {
+				looped := slices.ContainsFunc(stack, func(a ast.Node) bool {
+					switch a.(type) {
+					case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit:
+						return true
+					}
+					return false
+				})
+				switch fun := call.Fun.(type) {
+				case *ast.Ident:
+					if fun.Name == "stageAndRename" {
+						stages = append(stages, site{name, looped})
+					}
+				case *ast.SelectorExpr:
+					if x, ok := fun.X.(*ast.Ident); ok && x.Name == "os" && fun.Sel.Name == "Rename" {
+						renames = append(renames, site{name, looped})
+					}
+				}
+			}
+			stack = append(stack, n)
+			return true
+		})
+	}
+
+	want := func(what string, got []site, fn string) {
+		if len(got) != 1 || got[0] != (site{fn: fn}) {
+			t.Errorf("%s call sites = %+v; want exactly one, in `%s`, outside any "+
+				"loop or closure — every rule of one entry lands in ONE write "+
+				"(REQ-47, REQ-48)", what, got, fn)
+		}
+	}
+	want("`stageAndRename`", stages, "(*EditWriter).Apply")
+	want("`os.Rename`", renames, "stageAndRename")
 }
 
 // --- C1.3 `input:` / `write:` — the happy path and its byte invariant ----
@@ -806,21 +908,43 @@ func TestReq38_AReplacementThatDeAnchorsItselfRefusesEditAnchorUnstable(t *testi
 // line after a rewrite — exactly one match, wrong line — which is how a
 // replacement poisons a sibling's anchor on the next run.
 func TestReq39_ReAnchorAssertsLineIdentityNotMerelyCardinality(t *testing.T) {
-	body := "- **A**: one\n- **B**: two\n"
-	path := writeFixture(t, "identity.md", body)
-	ino := inodeOf(t, path)
-
 	// Rule `status` rewrites the A line into the SHAPE rule `owner`
-	// anchors on. After the rewrite each anchor still selects exactly one
-	// line, but `owner`'s selection is no longer its own.
-	_, err := applyEdit(t, map[string]table.EditRule{
-		editKey: editRule(`^- \*\*A\*\*: (.*)$`, `- **B**: {status}`, ""),
-		"owner": editRule(`^- \*\*B\*\*: (.*)$`, `- **B**: {owner}`, ""),
-	}, path, nil,
-		resolve.Tag{Key: editKey, Value: "moved"},
-		resolve.Tag{Key: "owner", Value: "two"})
+	// anchors on. Two B lines follow, so this arm refuses on CARDINALITY
+	// alone and a cardinality-only pass refuses it too: it guards the
+	// refusal, not the identity half of the clause.
+	t.Run("a_rewrite_into_a_sibling_shape_refuses", func(t *testing.T) {
+		body := "- **A**: one\n- **B**: two\n"
+		path := writeFixture(t, "identity.md", body)
+		ino := inodeOf(t, path)
 
-	assertRefusedUntouched(t, err, "edit_anchor_unstable", "", path, body, ino)
+		_, err := applyEdit(t, map[string]table.EditRule{
+			editKey: editRule(`^- \*\*A\*\*: (.*)$`, `- **B**: {status}`, ""),
+			"owner": editRule(`^- \*\*B\*\*: (.*)$`, `- **B**: {owner}`, ""),
+		}, path, nil,
+			resolve.Tag{Key: editKey, Value: "moved"},
+			resolve.Tag{Key: "owner", Value: "two"})
+
+		assertRefusedUntouched(t, err, "edit_anchor_unstable", "", path, body, ino)
+	})
+
+	// The identity arm. The two rules SWAP shapes, so after the rewrite
+	// each anchor selects exactly ONE line — cardinality holds for both —
+	// but each selects the OTHER rule's line. Only an identity check
+	// (held index, shifted) refuses; a cardinality-only pass writes.
+	t.Run("two_rules_that_swap_shapes_refuse_on_identity", func(t *testing.T) {
+		body := "- **A**: one\n- **B**: two\n"
+		path := writeFixture(t, "swap.md", body)
+		ino := inodeOf(t, path)
+
+		_, err := applyEdit(t, map[string]table.EditRule{
+			editKey: editRule(`^- \*\*A\*\*: (.*)$`, `- **B**: {status}`, ""),
+			"owner": editRule(`^- \*\*B\*\*: (.*)$`, `- **A**: {owner}`, ""),
+		}, path, nil,
+			resolve.Tag{Key: editKey, Value: "one"},
+			resolve.Tag{Key: "owner", Value: "two"})
+
+		assertRefusedUntouched(t, err, "edit_anchor_unstable", "", path, body, ino)
+	})
 }
 
 // --- C1.2 `value shape:` and `parse once:` --------------------------------
@@ -2369,11 +2493,68 @@ func TestReq46And48_AtomicityIsOneEntryOverOneFileAndNeverCrossEntry(t *testing.
 		if got := readBack(t, path); got != want {
 			t.Errorf("post-edit = %q; want %q", got, want)
 		}
-		// ONE write: the inode moved, and it moved once. A per-rule write
-		// would have staged and renamed three times.
+		// A write happened: the inode moved. The endpoint inode cannot
+		// COUNT writes — one rename and three renames both move it — so
+		// the ONE-write half is held by the structural sub-test below.
 		if got := inodeOf(t, path); got == ino {
-			t.Errorf("the inode did not move; the entry's rules must land in ONE write")
+			t.Errorf("the inode did not move; the entry's rules must land in a write")
 		}
+	})
+
+	// ONE write, counted. Nothing outside the writer observes how many
+	// renames an apply made, so the oracle is the writer's own source:
+	// `stageAndRename` has exactly one call site, in `(*EditWriter).Apply`,
+	// with no loop around it, and `os.Rename` appears only inside
+	// `stageAndRename`, also outside any loop. A per-rule stage-and-rename
+	// loop — the mutant an inode endpoint cannot see — fails here.
+	t.Run("the_entry_reaches_the_file_through_one_stage_and_rename", func(t *testing.T) {
+		assertOneStageAndRename(t, filepath.Join("..", "cli", "flowbind", "edit.go"))
+	})
+
+	// REQ-46's own case: the staged write SUCCEEDS and the rename over the
+	// target fails. An immutable target refuses the rename (EPERM) while
+	// its directory still admits the staged file, so the failure lands
+	// exactly between a good stage and the rename.
+	t.Run("a_rename_that_fails_after_a_good_staged_write_is_not_applied", func(t *testing.T) {
+		path := writeFixture(t, "record.md", recordDoc)
+		ino := inodeOf(t, path)
+		makeImmutable(t, path)
+
+		_, err := applyEdit(t,
+			map[string]table.EditRule{editKey: editRule(statusAnchor, statusReplace, "")},
+			path, nil, resolve.Tag{Key: editKey, Value: "Final"})
+		if err == nil {
+			t.Fatalf("the apply succeeded over an immutable target; want the rename to fail")
+		}
+		var le *os.LinkError
+		if !errors.As(err, &le) || le.Op != "rename" {
+			t.Fatalf("err = %v; want the RENAME to fail after a good staged write, "+
+				"not an earlier step", err)
+		}
+		assertNotApplied(t, path, recordDoc, ino)
+	})
+
+	// The staging half: a directory that admits no new file fails before
+	// the rename is reached. Not REQ-46's case, but the same NOT APPLIED
+	// outcome, and it pins that no partial stage survives.
+	t.Run("a_staging_that_fails_is_not_applied", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes into a non-writable directory")
+		}
+		path := writeFixture(t, "record.md", recordDoc)
+		ino := inodeOf(t, path)
+		dir := filepath.Dir(path)
+		if err := os.Chmod(dir, 0o555); err != nil {
+			t.Fatalf("chmod %s: %v", dir, err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+		if _, err := applyEdit(t,
+			map[string]table.EditRule{editKey: editRule(statusAnchor, statusReplace, "")},
+			path, nil, resolve.Tag{Key: editKey, Value: "Final"}); err == nil {
+			t.Fatalf("the apply succeeded into a non-writable directory")
+		}
+		assertNotApplied(t, path, recordDoc, ino)
 	})
 
 	t.Run("a_refusing_second_entry_does_not_roll_back_the_first", func(t *testing.T) {
