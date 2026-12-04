@@ -10,6 +10,7 @@ package graphlint_test
 // per-code negative unit test at each silent site.
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -328,6 +329,125 @@ func TestReq54_CoverageRunsOverTheAuthoredGuardDimensions(t *testing.T) {
 		overlapping := dtComplete0010 + dtCell("cell-yq-dup", "y", "q")
 		r := graphlint.Run(graphlint.NewRequest(mustLoad(t, overlapping)))
 		requireCode(t, r, graphlint.CodeOverlap)
+	})
+}
+
+// dtProductTooLarge0010 renders a decision table over n binary observed
+// guard dimensions, one rule discriminating on all of them, so its one
+// group's declared product is 2^n assignments.
+func dtProductTooLarge0010(n int) (src string, dims []string) {
+	var b strings.Builder
+	b.WriteString("outcomes = [\"decide\"]\n\n[model]\nid = \"dt\"\n" +
+		"version = 1\nclass = \"decision-table\"\n\n[tags.recognized]\n" +
+		"provenance = \"recognized\"\nkind = \"enum\"\nsingle_valued = true\n" +
+		"required = true\n")
+	for i := range n {
+		dims = append(dims, fmt.Sprintf("d%02d", i))
+	}
+	for _, d := range dims {
+		b.WriteString("\n[tags." + d + "]\nprovenance = \"observed\"\n" +
+			"kind = \"enum\"\ndomain = [\"0\", \"1\"]\nsingle_valued = true\n" +
+			"required = true\n")
+	}
+	b.WriteString("\n[[rule]]\nid = \"wide\"\n[rule.match.recognized]\n" +
+		"eq = \"decide\"\n")
+	for _, d := range dims {
+		b.WriteString("[rule.guard.all." + d + "]\neq = \"0\"\n")
+	}
+	b.WriteString("[rule.emit]\nverdict = \"wide\"\n")
+	return b.String(), dims
+}
+
+// REQ-54, the arms TestReq54_CoverageRunsOverTheAuthoredGuardDimensions
+// leaves open: the redundant-row and vacuous-atom advisories and the
+// product bound each FIRE over a decision table on a fixture built to trip
+// it, asserted as an exact code list (SC-4), so a class guard added to any
+// one of them reddens its own subtest. Two arms are vacuous by
+// construction rather than suppressed, and a fixture asserting either
+// would test an arm that cannot fire:
+//   - unreachable-rule: the loader forces zero owned tags, so `Initial` is
+//     empty and the advisory keeps the bare `len(Initial)` test (REQ-68);
+//     TestReq68_TheOtherTwoInitialSitesKeepTheBareTest pins its silence.
+//   - node ceiling: the ∅-rooted traversal is exactly one node, far below
+//     the ceiling (the record's risk register names this short-circuit).
+//
+// ADVERSARIAL — each subtest is the oracle a class-keyed suppression lacks.
+func TestReq54_TheNonCoverageArmsRunUnchangedOverADecisionTable(t *testing.T) {
+	t.Run("redundant row", func(t *testing.T) {
+		// `wide-x` accepts (x,p) and (x,q), so each of cell-xp and cell-xq
+		// accepts a PROPER subset of it.
+		src := dtComplete0010 + "\n[[rule]]\nid = \"wide-x\"\n" +
+			"[rule.match.recognized]\neq = \"decide\"\n" +
+			"[rule.guard.all.a]\neq = \"x\"\n" +
+			"[rule.emit]\nverdict = \"wide-x\"\n"
+		r := graphlint.Run(graphlint.NewRequest(mustLoad(t, src)))
+
+		want := []string{graphlint.CodeRedundantRow, graphlint.CodeRedundantRow}
+		if got := codesOf(r); !slices.Equal(got, want) {
+			t.Fatalf("codes = %v; want exactly %v:%s", got, want, render(r))
+		}
+		var rules []string
+		for _, f := range r.Findings {
+			rules = append(rules, f.Rule)
+			if f.Element != "wide-x" {
+				t.Errorf("finding on %s names %q as the wider row; want %q",
+					f.Rule, f.Element, "wide-x")
+			}
+		}
+		slices.Sort(rules)
+		if !slices.Equal(rules, []string{"cell-xp", "cell-xq"}) {
+			t.Errorf("redundant rows = %v; want [cell-xp cell-xq]", rules)
+		}
+	})
+
+	t.Run("vacuous atom", func(t *testing.T) {
+		// An `exists` atom over the always-present (`required`) key b.
+		src := dtPartial0010 + "\n[[rule]]\nid = \"cell-yq\"\n" +
+			"[rule.match.recognized]\neq = \"decide\"\n" +
+			"[rule.guard.all.a]\neq = \"y\"\n" +
+			"[rule.guard.all.b]\neq = \"q\"\nexists = true\n" +
+			"[rule.emit]\nverdict = \"cell-yq\"\n"
+		r := graphlint.Run(graphlint.NewRequest(mustLoad(t, src)))
+
+		if got, want := codesOf(r), []string{graphlint.CodeVacuousAtom}; !slices.Equal(got, want) {
+			t.Fatalf("codes = %v; want exactly %v:%s", got, want, render(r))
+		}
+		if f := r.Findings[0]; f.Key != "b" || f.Rule != "cell-yq" {
+			t.Errorf("vacuous atom at rule %q key %q; want rule %q key %q",
+				f.Rule, f.Key, "cell-yq", "b")
+		}
+	})
+
+	t.Run("product bound", func(t *testing.T) {
+		n := 1
+		for 1<<n <= graphlint.ProductBound() {
+			n++
+		}
+		src, dims := dtProductTooLarge0010(n)
+		r := graphlint.Run(graphlint.NewRequest(mustLoad(t, src)))
+
+		f := requireOneCode(t, r, graphlint.CodeProductTooLarge)
+		if got, want := codesOf(r), []string{graphlint.CodeProductTooLarge}; !slices.Equal(got, want) {
+			t.Fatalf("codes = %v; want exactly %v:%s", got, want, render(r))
+		}
+		if f.Element != "dt/decide" {
+			t.Errorf("element = %q; want the group %q", f.Element, "dt/decide")
+		}
+		got := strings.Split(f.Dimension, ",")
+		slices.Sort(got)
+		if !slices.Equal(got, dims) {
+			t.Errorf("dimensions = %v; want every authored guard dimension %v",
+				got, dims)
+		}
+	})
+
+	t.Run("node ceiling is vacuous", func(t *testing.T) {
+		n := len(graphlint.Reach(mustLoad(t, dtComplete0010)))
+		if n != 1 || n >= graphlint.NodeCeiling() {
+			t.Errorf("Reach = %d nodes against a ceiling of %d; the ∅-rooted "+
+				"traversal is one node, so the ceiling cannot fire over this "+
+				"class", n, graphlint.NodeCeiling())
+		}
 	})
 }
 
